@@ -1,0 +1,20 @@
+ملخص العمل الحالي — 26 ديسمبر 2026
+
+ما تم إنجازه في هذه الدفعة (مطابقة الباك والفرونت الحاليين)
+- تحديث كتالوج الـ API بالكامل على معمارية «الأشخاص + التعيينات»: /persons و /user-assignments و /roles و /teams و /team-members و /trip-attendance و /visits و /visit-requests و /visit-slots و /inventory/* و /lessons و /reference-folders و /service-years و /saas/plans و /face/* والمزيد. أزيلت المسارات الميتة (/boys، /teachers، /teacher-follow-ups، /servant-trips، /servant-trip-subscriptions، /teachers/me، /boys/template …).
+- قراءة /auth/me الجديدة: role_name من التعيينات، assignments، accessible_class_ids، managed_class_ids، available_roles، subscription.
+- صلاحيات جديدة مطابقة لـ roles.js: assistant و inventory_assistant وتحديد الفصول حسب الدور، وفحص صلاحية الموارد والمسارات (view/create/update/delete/run).
+- شاشات جديدة أصلية: الحضور (كشف الجمعة)، الافتقاد (أولاد/خدام)، متابعة الخدام — مع حفظ تلقائي كل 10 ثواني أثناء وجود تعديلات، وحفظ محلي مؤقت (drafts) يسترجع التعديلات غير المحفوظة.
+- تحديث نماذج persons/user-assignments/classes/teams/trips/subscriptions/tasks/task-values/attendance/follow-ups/teacher-checks/inventory-*.
+- تحديث الاختبارات المشتركة: 11 اختباراً كلها ناجحة.
+
+التحقق المنفذ
+- ./gradlew :shared:testAndroidHostTest :androidApp:assembleDebug — نجح.
+- APK جاهز: androidApp/build/outputs/apk/debug/androidApp-debug.apk
+- لم يُشغّل التطبيق على جهاز/محاكي Android، ولم يُبنَ iOS (يتطلب macOS/Xcode)؛ الكود المشترك وactuals الخاصة بـ iOS محدثة لكنها غير متحققة على ويندوز.
+
+المتبقي
+1. تجربة التطبيق فعلياً على محاكي/جهاز Android مع حساب حقيقي وتأكيد الحضور والافتقاد والمتابعة.
+2. تنفيذ رفع الصور/المرفقات والـ multipart (بصمة الوجه match، صور الأشخاص) في التطبيق.
+3. بناء وتجربة iOS على macOS/Xcode.
+4. توقيع نسخة release (keystore) لإنتاج APK/AAB للنشر.

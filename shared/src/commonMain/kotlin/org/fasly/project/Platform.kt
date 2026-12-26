@@ -1,0 +1,38 @@
+package org.fasly.project
+
+import androidx.compose.runtime.Composable
+import io.ktor.client.HttpClient
+
+interface Platform {
+    val name: String
+}
+
+expect fun getPlatform(): Platform
+expect fun createPlatformHttpClient(): HttpClient
+expect fun initializePlatform(context: Any?)
+expect fun readStoredToken(): String?
+expect fun storeToken(token: String)
+expect fun clearStoredToken()
+
+/** Today and last Friday as `YYYY-MM-DD` (the app records attendance on Fridays). */
+expect fun todayIso(): String
+expect fun lastFridayIso(): String
+expect fun clockNow(): String
+
+/** Local draft backup for unsaved sheets (key -> JSON text, null removes it). */
+expect fun readDraftValue(key: String): String?
+expect fun writeDraftValue(key: String, value: String?)
+
+/** One image chosen from the device gallery, ready for a multipart upload. */
+data class PickedImage(
+    val name: String,
+    val contentType: String,
+    val bytes: ByteArray
+)
+
+/**
+ * Returns a function that opens the device picker for multiple images.
+ * The picked images go to [onPicked] in one batch.
+ */
+@Composable
+expect fun rememberImagePicker(onPicked: (List<PickedImage>) -> Unit): () -> Unit
