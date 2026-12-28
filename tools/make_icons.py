@@ -114,6 +114,6 @@ for fn in ("ic_launcher.xml", "ic_launcher_round.xml"):
     with open(p, "w", encoding="utf-8") as f:
         f.write(adaptive)
 
-base.save(os.path.join("..", "front_fasly", "desktop_build_icon.png"))
-base.save(os.path.join("..", "front_fasly", "desktop_build_icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+base.save(os.path.join("..", "desktop", "build", "icon.png"))
+base.save(os.path.join("..", "desktop", "build", "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 print("icons done")
