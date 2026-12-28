@@ -70,6 +70,12 @@ kotlin {
     }
 }
 
+// The brand mark lives next to the code so Android and iOS draw the same logo.
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "org.fasly.project.generated.resources"
+}
+
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
 }

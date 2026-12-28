@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +60,9 @@ import org.fasly.project.auth.ROLE_LABELS
 import org.fasly.project.auth.toAccountProfile
 import org.fasly.project.auth.toClassOptions
 import org.fasly.project.auth.toSignupCheck
+import org.fasly.project.generated.resources.Res
+import org.fasly.project.generated.resources.logo
+import org.jetbrains.compose.resources.painterResource
 
 @Composable
 fun App(initialBaseUrl: String = "") {
@@ -198,10 +202,11 @@ private fun SplashScreen() {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                modifier = Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(Gold),
-                contentAlignment = Alignment.Center
-            ) { Text("ف", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, color = NavyDark) }
+            Image(
+                painter = painterResource(Res.drawable.logo),
+                contentDescription = "فصلي",
+                modifier = Modifier.size(84.dp).clip(RoundedCornerShape(26.dp))
+            )
             Text("فصلي", color = Color.White, style = MaterialTheme.typography.headlineMedium)
             Text("جاري تجهيز الخدمة...", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
         }
@@ -249,10 +254,11 @@ private fun AuthScreen(
         ) {
             Spacer(Modifier.height(26.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier.size(78.dp).clip(RoundedCornerShape(24.dp)).background(Gold),
-                    contentAlignment = Alignment.Center
-                ) { Text("ف", fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = NavyDark) }
+                Image(
+                    painter = painterResource(Res.drawable.logo),
+                    contentDescription = "فصلي",
+                    modifier = Modifier.size(78.dp).clip(RoundedCornerShape(24.dp))
+                )
                 Spacer(Modifier.height(12.dp))
                 Text("فصلي", color = Color.White, style = MaterialTheme.typography.headlineLarge)
                 Text(
