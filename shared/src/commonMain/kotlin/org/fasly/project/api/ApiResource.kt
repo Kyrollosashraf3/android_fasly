@@ -186,6 +186,7 @@ val secondaryRoutes = listOf(
     // face attendance
     ApiRoute("حالة وجوه الفصل", "/face/class/{class_id}"),
     ApiRoute("تسجيل الوجوه من الصور", "/face/class/{class_id}/register-from-photos", "POST"),
+    ApiRoute("تسجيل وجه من آخر صورة", "/face/persons/{person_id}/register-from-latest-photo", "POST"),
     ApiRoute("مسح وجه شخص", "/face/persons/{person_id}", "DELETE"),
     // saas
     ApiRoute("مزايا الباقات", "/saas/features"),

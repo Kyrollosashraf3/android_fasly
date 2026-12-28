@@ -482,6 +482,9 @@ fun canRunMutation(account: AccountProfile, route: ApiRoute): Boolean {
     // Every login may upload a person photo; delete is decided per photo
     // (uploader or amin) by the backend and by canDeletePersonImage.
     if (path.startsWith("/persons/{person_id}/images") || path == "/images/{image_id}") return true
+    if (path.startsWith("/face/")) {
+        return role in setOf("teacher", "admin", "general_admin", "abona", "super_admin")
+    }
     return when (role) {
         "super_admin" -> true
         "admin" -> !path.startsWith("/churches") &&
@@ -527,6 +530,12 @@ fun canRunMutation(account: AccountProfile, route: ApiRoute): Boolean {
         else -> false
     }
 }
+
+fun AccountProfile.canSeeReveal(): Boolean = canSeeBoysDashboard()
+fun AccountProfile.canBookVisit(): Boolean = true
+fun AccountProfile.canSeeReferences(): Boolean =
+    roleKey in setOf("teacher", "admin", "general_admin", "abona", "super_admin")
+fun AccountProfile.canSeeSubscription(): Boolean = canWriteDirectory()
 
 fun JsonElement?.primitiveContent(): String? =
     (this as? JsonPrimitive)?.contentOrNull
