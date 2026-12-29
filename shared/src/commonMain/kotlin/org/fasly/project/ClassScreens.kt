@@ -98,8 +98,8 @@ fun ChecksPage(ctx: AppCtx) {
             api = ctx.api,
             classes = ctx.classes,
             selectedClassId = ctx.selectedClassId,
-            onClassSelected = { ctx.selectedClassId = it },
-            canWrite = ctx.profile?.canWriteAttendance() == true
+            canWrite = ctx.profile?.canWriteAttendance() == true,
+            onMessage = { ctx.say(it) }
         )
     }
 }
