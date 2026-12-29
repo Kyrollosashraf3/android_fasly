@@ -64,12 +64,18 @@ import org.fasly.project.generated.resources.Res
 import org.fasly.project.generated.resources.logo
 import org.jetbrains.compose.resources.painterResource
 
+private const val ACTIVE_ASSIGNMENT_KEY = "fasly_active_assignment_id"
+
 @Composable
 fun App(initialBaseUrl: String = "") {
     val scope = rememberCoroutineScope()
     val ctxRef = remember { arrayOfNulls<AppCtx>(1) }
     val api = remember(initialBaseUrl) {
-        ApiClient(initialBaseUrl, churchIdProvider = { ctxRef[0]?.churchId })
+        ApiClient(
+            initialBaseUrl,
+            churchIdProvider = { ctxRef[0]?.churchId },
+            assignmentIdProvider = { ctxRef[0]?.activeAssignmentId }
+        )
     }
     val ctx = remember(api) { AppCtx(api) }
     ctxRef[0] = ctx
@@ -88,16 +94,25 @@ fun App(initialBaseUrl: String = "") {
     ctx.onLogout = {
         authenticated = false
         authError = null
+        ctx.activeAssignmentId = null
+        writeDraftValue(ACTIVE_ASSIGNMENT_KEY, null)
     }
 
     ctx.reloadSession = {
         val me = api.request("GET", "/auth/me").data.toAccountProfile()
             ?: throw IllegalStateException("استجابة الحساب غير صالحة.")
-        ctx.profile = me
+        val wantedId = ctx.activeAssignmentId ?: readDraftValue(ACTIVE_ASSIGNMENT_KEY)
+        val chosen = me.assignments.firstOrNull { it.assignmentId == wantedId }
+            ?: me.assignments.firstOrNull { it.isActive }
+            ?: me.assignments.firstOrNull()
+        ctx.activeAssignmentId = chosen?.assignmentId
+        writeDraftValue(ACTIVE_ASSIGNMENT_KEY, chosen?.assignmentId)
+        val activeProfile = me.withActiveAssignment(chosen?.assignmentId).copy(activeAssignmentId = chosen?.assignmentId)
+        ctx.profile = activeProfile
         ctx.classError = null
         try {
             val all = api.request("GET", "/classes").data.toClassOptions()
-            val scoped = org.fasly.project.auth.scopedClasses(me, all)
+            val scoped = org.fasly.project.auth.scopedClasses(activeProfile, all)
             ctx.classes = scoped
             if (ctx.selectedClassId == null || scoped.none { it.id == ctx.selectedClassId }) {
                 ctx.selectedClassId = scoped.singleOrNull()?.id ?: scoped.firstOrNull()?.id

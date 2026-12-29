@@ -60,6 +60,7 @@ class AppCtx(val api: ApiClient) {
     var classError by mutableStateOf<String?>(null)
     var selectedClassId by mutableStateOf<String?>(null)
     var churchId by mutableStateOf<String?>(null)
+    var activeAssignmentId by mutableStateOf<String?>(null)
     var stack by mutableStateOf<List<Dest>>(listOf(Dest.Home))
     var toast by mutableStateOf<String?>(null)
     var reloadSession: suspend () -> Unit = {}

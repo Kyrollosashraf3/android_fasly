@@ -80,11 +80,26 @@ data class AccountProfile(
     val accessibleClassIds: Set<String>,
     val availableRoles: List<String>,
     val assignments: List<UserAssignmentOption>,
+    val activeAssignmentId: String? = null,
     val subscription: JsonObject? = null
 ) {
-    /** The assignment matching the login's own role, else the first one. */
+    /** The picked assignment, else the one matching the login's own role, else the first. */
     val activeAssignment: UserAssignmentOption?
-        get() = assignments.firstOrNull { it.roleKey == roleKey } ?: assignments.firstOrNull()
+        get() = activeAssignmentId?.let { id -> assignments.firstOrNull { it.assignmentId == id } }
+            ?: assignments.firstOrNull { it.roleKey == roleKey }
+            ?: assignments.firstOrNull()
+
+    /** Copy of the profile acting as the given assignment (role + class scope). */
+    fun withActiveAssignment(id: String?): AccountProfile {
+        if (id == null) return this
+        val next = assignments.firstOrNull { it.assignmentId == id } ?: return this
+        return copy(
+            role = roleFromKey(next.roleKey),
+            roleKey = next.roleKey,
+            activeAssignmentId = next.assignmentId,
+            accessibleClassIds = if (next.classId != null) setOf(next.classId) else accessibleClassIds
+        )
+    }
 
     /** The servant assignment this login belongs to (needed by follow-ups). */
     val teacherAssignmentId: String?
@@ -207,8 +222,13 @@ fun scopedClasses(profile: AccountProfile, classes: List<ClassOption>): List<Cla
         }
         "super_admin", "abona", "assistant", "inventory_assistant" -> classes
         "admin", "teacher", "user" -> {
-            val allowed = profile.accessibleClassIds
-            if (allowed.isEmpty()) classes else classes.filter { it.id in allowed }
+            val assignmentClass = profile.activeAssignment?.classId
+            if (!assignmentClass.isNullOrBlank()) {
+                classes.filter { it.id == assignmentClass }
+            } else {
+                val allowed = profile.accessibleClassIds
+                if (allowed.isEmpty()) classes else classes.filter { it.id in allowed }
+            }
         }
         else -> emptyList()
     }

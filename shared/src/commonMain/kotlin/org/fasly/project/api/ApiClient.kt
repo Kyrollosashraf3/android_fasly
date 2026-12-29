@@ -52,6 +52,7 @@ private object PlatformTokenStore : TokenStore {
 class ApiClient(
     baseUrl: String,
     private val churchIdProvider: () -> String? = { null },
+    private val assignmentIdProvider: () -> String? = { null },
     private val httpClient: HttpClient = createPlatformHttpClient(),
     private val tokenStore: TokenStore = PlatformTokenStore
 ) {
@@ -127,6 +128,9 @@ class ApiClient(
             churchIdProvider()?.takeIf(String::isNotBlank)?.let {
                 header("X-Church-Id", it)
             }
+            assignmentIdProvider()?.takeIf(String::isNotBlank)?.let {
+                header("X-Assignment-Id", it)
+            }
             setBody(MultiPartFormDataContent(formData {
                 files.forEach { file ->
                     val safeName = file.name.replace("\"", "").ifBlank { "image.jpg" }
@@ -167,6 +171,9 @@ class ApiClient(
             churchIdProvider()?.takeIf(String::isNotBlank)?.let {
                 header("X-Church-Id", it)
             }
+            assignmentIdProvider()?.takeIf(String::isNotBlank)?.let {
+                header("X-Assignment-Id", it)
+            }
             setBody(MultiPartFormDataContent(formData {
                 val safeName = file.name.replace("\"", "").ifBlank { "image.jpg" }
                 append(
@@ -204,6 +211,9 @@ class ApiClient(
             churchIdProvider()?.takeIf(String::isNotBlank)?.let {
                 header("X-Church-Id", it)
             }
+            assignmentIdProvider()?.takeIf(String::isNotBlank)?.let {
+                header("X-Assignment-Id", it)
+            }
         }
         if (response.status.value !in 200..299) {
             val text = response.bodyAsText()
@@ -231,6 +241,9 @@ class ApiClient(
                 token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
                 churchIdProvider()?.takeIf(String::isNotBlank)?.let {
                     header("X-Church-Id", it)
+                }
+                assignmentIdProvider()?.takeIf(String::isNotBlank)?.let {
+                    header("X-Assignment-Id", it)
                 }
             }
 
@@ -261,6 +274,9 @@ class ApiClient(
         val params = query.toMutableMap()
         if (addChurchQuery && params["church_id"].isNullOrBlank()) {
             churchIdProvider()?.takeIf(String::isNotBlank)?.let { params["church_id"] = it }
+        }
+        if (addChurchQuery && params["assignment_id"].isNullOrBlank()) {
+            assignmentIdProvider()?.takeIf(String::isNotBlank)?.let { params["assignment_id"] = it }
         }
         val queryString = params.entries.joinToString("&") { (key, value) ->
             "${key.encodeURLParameter()}=${value.encodeURLParameter()}"

@@ -753,6 +753,8 @@ fun MoreScreen(ctx: AppCtx) {
                         ctx.profile = null
                         ctx.classes = emptyList()
                         ctx.selectedClassId = null
+                        ctx.activeAssignmentId = null
+                        writeDraftValue("fasly_active_assignment_id", null)
                         ctx.resetTo(Dest.Home)
                         ctx.onLogout()
                     },
@@ -863,6 +865,56 @@ private fun SettingsSheet(ctx: AppCtx, onDismiss: () -> Unit) {
                     },
                     style = MaterialTheme.typography.labelSmall, color = Info, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+        val assignmentOptions = profile?.assignments.orEmpty().filter { it.isActive }
+        if (assignmentOptions.size > 1) {
+            var switching by remember { mutableStateOf<String?>(null) }
+            Text("الدور / الفصل", style = MaterialTheme.typography.labelLarge, color = Navy)
+            FsCard {
+                assignmentOptions.forEach { item ->
+                    val selected = item.assignmentId == (ctx.activeAssignmentId ?: profile?.activeAssignment?.assignmentId)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = switching == null && !selected) {
+                                switching = item.assignmentId
+                                scope.launch {
+                                    ctx.activeAssignmentId = item.assignmentId
+                                    writeDraftValue("fasly_active_assignment_id", item.assignmentId)
+                                    val result = apiResult {
+                                        ctx.reloadSession()
+                                        ctx.selectedClassId = item.classId?.takeIf { id -> ctx.classes.any { it.id == id } }
+                                            ?: ctx.classes.firstOrNull()?.id
+                                    }
+                                    switching = null
+                                    result.onSuccess {
+                                        ctx.say("تم التبديل إلى ${item.className ?: ROLE_LABEL_FALLBACK(item.roleKey)}")
+                                    }.onFailure {
+                                        ctx.say(it.fsMessage("تعذر التبديل."))
+                                    }
+                                }
+                            }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(ROLE_LABEL_FALLBACK(item.roleKey), style = MaterialTheme.typography.titleSmall, color = Navy)
+                            Text(
+                                item.className ?: "كل الفصول",
+                                style = MaterialTheme.typography.bodySmall, color = Info
+                            )
+                        }
+                        if (switching == item.assignmentId) {
+                            Text("جارٍ...", style = MaterialTheme.typography.labelSmall, color = Info)
+                        } else if (selected) {
+                            Text("✓", style = MaterialTheme.typography.titleMedium, color = Gold)
+                        }
+                    }
+                    if (item != assignmentOptions.last()) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Info.copy(alpha = 0.12f)))
+                    }
+                }
             }
         }
         Text("الفصل الحالي", style = MaterialTheme.typography.labelLarge, color = Navy)
