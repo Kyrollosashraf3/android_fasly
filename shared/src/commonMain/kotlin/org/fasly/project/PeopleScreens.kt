@@ -55,7 +55,7 @@ fun PeopleScreen(ctx: AppCtx) {
             else -> true
         }
         val classOk = classFilter == null || row.classId == classFilter
-        val searchOk = query.isBlank() || row.fullName.contains(query.trim(), ignoreCase = true) ||
+        val searchOk = matchesArabicSearch(row.fullName, query) ||
             row.phone.contains(query.trim()) || row.phone2.contains(query.trim())
         roleOk && classOk && searchOk
     }.sortedBy { it.fullName }

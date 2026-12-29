@@ -66,7 +66,7 @@ val FOLLOW_STATUSES = listOf(
     "other" to "أخرى"
 )
 
-private fun followStatusLabel(value: String): String =
+internal fun followStatusLabel(value: String): String =
     FOLLOW_STATUSES.firstOrNull { it.first == value }?.second ?: value
 
 data class FollowLog(

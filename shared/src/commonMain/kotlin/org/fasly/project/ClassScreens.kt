@@ -130,7 +130,7 @@ fun BoysListScreen(ctx: AppCtx) {
     val (rows, error) = rememberDirectory(ctx, refresh)
     val boys = (rows ?: emptyList()).boysOf(ctx.selectedClassId)
         .filter {
-            query.isBlank() || it.fullName.contains(query.trim(), ignoreCase = true) ||
+            matchesArabicSearch(it.fullName, query) ||
                 it.phone.contains(query.trim()) || it.zone.contains(query.trim())
         }
     val canAdd = ctx.profile?.canWriteBoys() == true
@@ -330,14 +330,17 @@ fun BoyProfileScreen(ctx: AppCtx, assignmentId: String, fullName: String) {
                 if (followups.isNotEmpty()) {
                     item { SectionHeader("الافتقاد", "${followups.size}") }
                     items(followups.take(20)) { row ->
+                        val rawStatus = row.s("status", "kind")
+                        val followDate = row.sOrNull("action_date", "date")
+                        val teacherName = row.sOrNull("teacher_name")
                         ListCard(
-                            title = row.s("status", "kind").ifBlank { "افتقاد" },
+                            title = followStatusLabel(rawStatus).ifBlank { "افتقاد" },
                             subtitle = row.s("note").ifBlank { null },
                             meta = listOfNotNull(
-                                row.sOrNull("date"),
-                                row.sOrNull("teacher_name")?.let { "بواسطة $it" }
+                                followDate?.let { formatDateAr(it) },
+                                teacherName?.takeIf { it.isNotBlank() }?.let { "بواسطة $it" }
                             ).joinToString(" · "),
-                            leading = { Avatar(row.s("teacher_name").ifBlank { "خ" }, 36.dp) }
+                            leading = { Avatar(teacherName.orEmpty().ifBlank { "خ" }, 36.dp) }
                         )
                     }
                 }
@@ -442,6 +445,39 @@ fun BoyProfileScreen(ctx: AppCtx, assignmentId: String, fullName: String) {
 
 /* ============================================================== reveal */
 
+/** Reveal card actions: WhatsApp, call and edit-data marker (no eye). */
+@Composable
+private fun RevealBoyActions(ctx: AppCtx, boy: DirectoryRow) {
+    val canEdit = ctx.profile?.canWriteBoys() == true
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (boy.phone.isNotBlank()) {
+            RoundGlyph(
+                "💬",
+                onClick = { openExternalUrl(whatsappLink(boy.phone)) },
+                tint = Success,
+                bg = SuccessSoft,
+                size = 32.dp
+            )
+            RoundGlyph(
+                "📞",
+                onClick = { openExternalUrl("tel:${boy.phone.replace(" ", "")}") },
+                tint = Teal,
+                bg = PrimarySoft,
+                size = 32.dp
+            )
+        }
+        if (canEdit) {
+            RoundGlyph(
+                "✎",
+                onClick = { ctx.push(Dest.Person(boy.personId)) },
+                tint = Gold,
+                bg = GoldSoft,
+                size = 32.dp
+            )
+        }
+    }
+}
+
 @Composable
 fun RevealScreen(ctx: AppCtx) {
     var query by remember { mutableStateOf("") }
@@ -450,7 +486,7 @@ fun RevealScreen(ctx: AppCtx) {
     val (rows, error) = rememberDirectory(ctx)
     val scope = rememberCoroutineScope()
     val candidates = (rows ?: emptyList()).boysOf(ctx.selectedClassId)
-        .filter { query.isBlank() || it.fullName.contains(query.trim(), ignoreCase = true) }
+        .filter { matchesArabicSearch(it.fullName, query) }
     val canSeeServants = ctx.profile?.canSeeServants() == true
     var showTeachers by remember { mutableStateOf(false) }
     val teachers = (rows ?: emptyList()).filter {
@@ -507,9 +543,7 @@ fun RevealScreen(ctx: AppCtx) {
                         meta = "اختيار عشوائي ✨ — اضغط لفتح الملف",
                         onClick = { ctx.push(Dest.BoyProfile(boy.assignmentId, boy.fullName)) },
                         leading = { Avatar(boy.fullName, 48.dp) },
-                        trailing = {
-                            RoundGlyph("👁", onClick = { ctx.push(Dest.BoyProfile(boy.assignmentId, boy.fullName)) }, size = 34.dp)
-                        }
+                        trailing = { RevealBoyActions(ctx, boy) }
                     )
                 }
             }
@@ -535,7 +569,11 @@ fun RevealScreen(ctx: AppCtx) {
                 }
                 candidates.isEmpty() -> item { EmptyBox("مفيش أولاد", "اختر فصلاً أو جرّب بحث تاني.") }
                 else -> items(candidates, key = { it.assignmentId }) { boy ->
-                    BoyRow(boy, onOpen = { ctx.push(Dest.BoyProfile(boy.assignmentId, boy.fullName)) })
+                    BoyRow(
+                        boy,
+                        onOpen = { ctx.push(Dest.BoyProfile(boy.assignmentId, boy.fullName)) },
+                        trailing = { RevealBoyActions(ctx, boy) }
+                    )
                 }
             }
         }
