@@ -1,9 +1,20 @@
 package org.fasly.project
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -100,6 +111,65 @@ actual fun shareAppFile(): Boolean {
         true
     } catch (_: Exception) {
         false
+    }
+}
+
+actual fun openExternalUrl(url: String): Boolean {
+    val context = AppContextHolder.context ?: return false
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+@Composable
+actual fun rememberLocationFetcher(onResult: (Double?, Double?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val callback by rememberUpdatedState(onResult)
+
+    fun hasPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun deliver() {
+        if (!hasPermission()) {
+            callback(null, null)
+            return
+        }
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val location = manager?.let { lm ->
+            listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            ).mapNotNull { provider ->
+                runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+            }.maxByOrNull { it.time }
+        }
+        callback(location?.latitude, location?.longitude)
+    }
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { deliver() }
+
+    return remember(launcher) {
+        {
+            if (hasPermission()) deliver()
+            else launcher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
     }
 }
 

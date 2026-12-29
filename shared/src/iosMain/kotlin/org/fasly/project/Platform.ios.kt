@@ -23,6 +23,7 @@ import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSLocale
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
 import platform.UIKit.UIActivityViewController
@@ -121,6 +122,20 @@ actual fun shareAppFile(): Boolean {
     )
     root.presentViewController(controller, animated = true, completion = null)
     return true
+}
+
+actual fun openExternalUrl(url: String): Boolean {
+    val nsUrl = NSURL.URLWithString(url) ?: return false
+    val app = UIApplication.sharedApplication
+    if (!app.canOpenURL(nsUrl)) return false
+    app.openURL(nsUrl, options = emptyMap<Any?, Any>(), completionHandler = null)
+    return true
+}
+
+@Composable
+actual fun rememberLocationFetcher(onResult: (Double?, Double?) -> Unit): () -> Unit {
+    val callback by rememberUpdatedState(onResult)
+    return remember { { callback(null, null) } }
 }
 
 actual fun lastFridayIso(): String {

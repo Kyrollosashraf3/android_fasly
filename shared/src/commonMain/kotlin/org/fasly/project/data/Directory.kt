@@ -27,7 +27,9 @@ data class DirectoryRow(
     val zone: String,
     val birthDate: String,
     val note: String,
-    val issueFlag: Boolean
+    val issueFlag: Boolean,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 )
 
 val SEED_ROLE_NAMES = mapOf(
@@ -100,7 +102,9 @@ fun buildDirectory(
                 zone = person["zone"].primitiveContent().orEmpty(),
                 birthDate = person["birth_date"].primitiveContent().orEmpty(),
                 note = person["note"].primitiveContent().orEmpty(),
-                issueFlag = (person["issue_flag"] as? JsonPrimitive)?.booleanOrNull ?: false
+                issueFlag = (person["issue_flag"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                latitude = person["latitude"].primitiveContent()?.toDoubleOrNull(),
+                longitude = person["longitude"].primitiveContent()?.toDoubleOrNull()
             )
         )
     }

@@ -22,6 +22,13 @@ expect fun clockNow(): String
 /** Share the app itself through WhatsApp (APK on Android, text on iOS). */
 expect fun shareAppFile(): Boolean
 
+/** Open a link, phone dialer or WhatsApp outside the app. */
+expect fun openExternalUrl(url: String): Boolean
+
+/** Ask for location permission if needed and return the device's last known coordinates. */
+@Composable
+expect fun rememberLocationFetcher(onResult: (Double?, Double?) -> Unit): () -> Unit
+
 /** Local draft backup for unsaved sheets (key -> JSON text, null removes it). */
 expect fun readDraftValue(key: String): String?
 expect fun writeDraftValue(key: String, value: String?)

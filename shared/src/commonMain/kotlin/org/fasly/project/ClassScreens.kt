@@ -85,11 +85,7 @@ fun AttendancePage(ctx: AppCtx) {
 fun FollowUpPage(ctx: AppCtx) {
     ClassPageShell(ctx, "الافتقاد", ctx.selectedClass?.name) {
         FollowUpScreen(
-            api = ctx.api,
-            account = ctx.profile,
-            classes = ctx.classes,
-            selectedClassId = ctx.selectedClassId,
-            onClassSelected = { ctx.selectedClassId = it },
+            ctx = ctx,
             canWrite = ctx.profile?.canWriteFollowUp() == true
         )
     }

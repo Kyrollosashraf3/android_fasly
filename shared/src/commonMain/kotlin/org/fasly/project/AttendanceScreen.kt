@@ -123,7 +123,7 @@ private val AR_MONTHS = listOf(
 
 private val AR_DAYS = listOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
 
-private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
+internal fun daysFromCivil(year: Int, month: Int, day: Int): Long {
     val y = year - if (month <= 2) 1 else 0
     val era = (if (y >= 0) y else y - 399) / 400
     val yoe = y - era * 400
@@ -132,7 +132,7 @@ private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
     return era * 146097L + doe - 719468L
 }
 
-private fun isoToMillis(iso: String): Long? {
+internal fun isoToMillis(iso: String): Long? {
     val parts = iso.split("-")
     val y = parts.getOrNull(0)?.toIntOrNull() ?: return null
     val m = parts.getOrNull(1)?.toIntOrNull() ?: return null
@@ -140,7 +140,7 @@ private fun isoToMillis(iso: String): Long? {
     return daysFromCivil(y, m, d) * 86_400_000L
 }
 
-private fun millisToIso(millis: Long): String {
+internal fun millisToIso(millis: Long): String {
     val z = millis / 86_400_000L + 719468L
     val era = (if (z >= 0) z else z - 146096) / 146097
     val doe = z - era * 146097
@@ -154,7 +154,7 @@ private fun millisToIso(millis: Long): String {
     return "${year.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
 }
 
-private fun formatDateAr(iso: String): String {
+internal fun formatDateAr(iso: String): String {
     val parts = iso.split("-")
     val y = parts.getOrNull(0)?.toIntOrNull() ?: return iso
     val m = parts.getOrNull(1)?.toIntOrNull() ?: return iso
