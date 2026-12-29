@@ -46,6 +46,7 @@ fun TokensScreen(ctx: AppCtx) {
     var walletLoading by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<String?>(null) } // send | adjust | teamSend | adjustBudget
     var activeTeam by remember { mutableStateOf<JsonObject?>(null) }
+    var search by remember { mutableStateOf("") }
     val (dir, _) = rememberDirectory(ctx)
     val boys = (dir ?: emptyList()).boysOf(ctx.selectedClassId)
     val canWrite = ctx.profile?.canWriteTokens() == true
@@ -103,10 +104,16 @@ fun TokensScreen(ctx: AppCtx) {
             }
             error?.let { item { ErrorBox(it, onRetry = { refresh += 1 }) } }
             if (tab == 0) {
+                item { SearchField(search, { search = it }, "ابحث باسم الولد...") }
+                val visibleBoys = boys.filter {
+                    matchesArabicSearch(it.fullName, search) ||
+                        (search.isNotBlank() && it.phone.contains(search.trim()))
+                }
                 when {
                     dir == null -> item { LoadingBox() }
                     boys.isEmpty() -> item { EmptyBox("مفيش أولاد", "لا يوجد أولاد في هذا الفصل.", "👦") }
-                    else -> items(boys, key = { it.assignmentId }) { boy ->
+                    visibleBoys.isEmpty() -> item { EmptyBox("لا توجد نتائج", "جرّب بحث تاني.", "🔍") }
+                    else -> items(visibleBoys, key = { it.assignmentId }) { boy ->
                         ListCard(
                             title = boy.fullName,
                             subtitle = boy.className.ifBlank { null },
@@ -174,7 +181,10 @@ fun TokensScreen(ctx: AppCtx) {
                     ListCard(
                         title = "${formatNumber(tx.n("amount"))} طايو",
                         subtitle = tx.s("note").ifBlank { tx.s("kind") },
-                        meta = listOfNotNull(tx.sOrNull("created_at"), tx.sOrNull("created_by_name")).joinToString(" · ")
+                        meta = listOfNotNull(
+                            tx.sOrNull("created_at")?.take(10)?.let { formatDateAr(it) },
+                            tx.sOrNull("created_by_name")
+                        ).joinToString(" · ")
                     )
                 }
             }
@@ -190,8 +200,8 @@ fun TokensScreen(ctx: AppCtx) {
                     title = if (action == "send") "إرسال طايو لـ ${boy.fullName}" else "تعديل طايو ${boy.fullName}",
                     fields = listOfNotNull(
                         if (action == "adjust") FormField(
-                            "direction", "الاتجاه", "add",
-                            options = listOf("add" to "إضافة", "subtract" to "خصم")
+                            "direction", "الاتجاه", "charge",
+                            options = listOf("charge" to "شحن", "deduct" to "خصم")
                         ) else null,
                         FormField("amount", "العدد", "", number = true),
                         FormField("note", "ملاحظة", "")
@@ -211,7 +221,7 @@ fun TokensScreen(ctx: AppCtx) {
                             } else {
                                 jsonObjectOf(
                                     "boy_assignment_id" to jNum(boy.assignmentId),
-                                    "direction" to jStr(values["direction"] ?: "add"),
+                                    "direction" to jStr(values["direction"] ?: "charge"),
                                     "amount" to kotlinx.serialization.json.JsonPrimitive(amount),
                                     "note" to jStrOpt(values["note"])
                                 )
@@ -220,9 +230,17 @@ fun TokensScreen(ctx: AppCtx) {
                                 ctx.api.mutate("POST", if (action == "send") "/wallet/send" else "/wallet/adjust", body)
                             }
                             if (result.isSuccess) {
+                                val wasSend = action == "send"
+                                val isDeduct = action == "adjust" && (values["direction"] ?: "charge") == "deduct"
                                 action = null
                                 refresh += 1
-                                ctx.say("تم تنفيذ العملية.")
+                                ctx.say(
+                                    when {
+                                        wasSend -> "تم إرسال الطايو واتخصم من رصيد الفصل."
+                                        isDeduct -> "تم خصم الطايو واتزاد رصيد الفصل."
+                                        else -> "تم شحن الطايو واتخصم من رصيد الفصل."
+                                    }
+                                )
                             } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر تنفيذ العملية.") ?: "")
                         }
                     }
