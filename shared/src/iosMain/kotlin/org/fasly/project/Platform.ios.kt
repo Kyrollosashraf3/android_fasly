@@ -124,6 +124,11 @@ actual fun shareAppFile(): Boolean {
     return true
 }
 
+@Composable
+actual fun HandleBack(enabled: Boolean, onBack: () -> Unit) {
+    // iOS has no system back button; navigation is handled by the top bar.
+}
+
 actual fun openExternalUrl(url: String): Boolean {
     val nsUrl = NSURL.URLWithString(url) ?: return false
     val app = UIApplication.sharedApplication

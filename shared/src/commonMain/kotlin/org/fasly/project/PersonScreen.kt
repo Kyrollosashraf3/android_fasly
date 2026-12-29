@@ -357,6 +357,7 @@ fun PersonScreen(ctx: AppCtx, personId: String?, assignmentId: String? = null) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             error?.let { MessageBanner(it, Danger) }
+            ChurchChips(ctx, onChanged = { if (!isNew) tick += 1 })
 
             if (!isNew) {
                 FsCard {

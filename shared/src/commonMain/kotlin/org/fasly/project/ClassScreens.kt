@@ -111,7 +111,7 @@ fun ChecksPage(ctx: AppCtx) {
 fun rememberDirectory(ctx: AppCtx, refresh: Int = 0): Pair<List<DirectoryRow>?, String?> {
     var rows by remember { mutableStateOf<List<DirectoryRow>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(refresh, ctx.selectedClassId) {
+    LaunchedEffect(refresh, ctx.selectedClassId, ctx.churchId) {
         val result = apiResult {
             loadDirectory(ctx.api, ctx.classes.map { it.id to it.name })
         }

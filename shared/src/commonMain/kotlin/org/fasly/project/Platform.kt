@@ -25,6 +25,10 @@ expect fun shareAppFile(): Boolean
 /** Open a link, phone dialer or WhatsApp outside the app. */
 expect fun openExternalUrl(url: String): Boolean
 
+/** Intercepts the system back button (Android); no-op on other platforms. */
+@Composable
+expect fun HandleBack(enabled: Boolean, onBack: () -> Unit)
+
 /** Ask for location permission if needed and return the device's last known coordinates. */
 @Composable
 expect fun rememberLocationFetcher(onResult: (Double?, Double?) -> Unit): () -> Unit

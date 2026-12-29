@@ -67,13 +67,11 @@ fun GroupsScreen(ctx: AppCtx) {
         ) {
             item { ClassChips(ctx) }
             item {
-                FsCard(gradient = PosterGradients[1], padding = 16.dp) {
-                    Text("توزيع الافتقاد", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text(
-                        "${allBoys.size} ولد · ${groups.size} خادم · ${unassigned.size} غير موزعين",
-                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f)
-                    )
-                }
+                Text(
+                    "${allBoys.size} ولد · ${groups.size} خادم · ${unassigned.size} غير موزعين",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Info
+                )
             }
             when {
                 error != null && board == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }

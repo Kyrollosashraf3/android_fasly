@@ -67,12 +67,12 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 fun App(initialBaseUrl: String = "") {
     val scope = rememberCoroutineScope()
-    var churchId by remember { mutableStateOf<String?>(null) }
+    val ctxRef = remember { arrayOfNulls<AppCtx>(1) }
     val api = remember(initialBaseUrl) {
-        ApiClient(initialBaseUrl, churchIdProvider = { churchId })
+        ApiClient(initialBaseUrl, churchIdProvider = { ctxRef[0]?.churchId })
     }
     val ctx = remember(api) { AppCtx(api) }
-    ctx.churchId = churchId
+    ctxRef[0] = ctx
 
     var checkingSession by remember { mutableStateOf(api.token != null) }
     var authenticated by remember { mutableStateOf(api.token != null) }
@@ -155,6 +155,9 @@ fun App(initialBaseUrl: String = "") {
                         }
                     )
                 } else {
+                    HandleBack(enabled = ctx.stack.size > 1 || ctx.current != Dest.Home) {
+                        if (ctx.stack.size > 1) ctx.pop() else ctx.resetTo(Dest.Home)
+                    }
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             AnimatedSwitch(

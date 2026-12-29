@@ -81,6 +81,7 @@ fun PeopleScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx) }
             item {
                 ChipRow {
                     FsChip("الكل", filter == "all", { filter = "all" })
@@ -146,7 +147,7 @@ fun ClassesScreen(ctx: AppCtx) {
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
     val canManage = ctx.profile?.canManageClasses() == true
 
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, ctx.churchId) {
         val result = apiResult { ctx.api.listOf("/classes") }
         result.onSuccess { rows = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل الفصول.") }
     }
@@ -167,6 +168,7 @@ fun ClassesScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx) }
             when {
                 error != null && rows == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 rows == null -> item { LoadingBox() }

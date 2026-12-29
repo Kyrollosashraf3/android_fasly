@@ -297,7 +297,7 @@ fun VisitMapScreen(ctx: AppCtx) {
 
     LaunchedEffect(refresh, ctx.selectedClassId) {
         val result = apiResult {
-            ctx.api.objOf("/locations/map", mapOf("class_id" to ctx.selectedClassId.orEmpty(), "person_type" to "boy"))
+            ctx.api.objOf("/locations/map", mapOf("class_id" to ctx.selectedClassId.orEmpty(), "person_type" to "boys"))
         }
         result.onSuccess { data = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل خريطة الافتقاد.") }
     }
@@ -320,19 +320,11 @@ fun VisitMapScreen(ctx: AppCtx) {
         ) {
             item { ClassChips(ctx) }
             item {
-                FsCard(gradient = PosterGradients[7], padding = 18.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🗺️", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("مسار الزيارة", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text(
-                                "${route.size} بيت في المسار · الأقرب أولاً",
-                                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f)
-                            )
-                        }
-                    }
-                }
+                Text(
+                    "${route.size} بيت في المسار · الأقرب أولاً",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Info
+                )
             }
             when {
                 error != null && data == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }

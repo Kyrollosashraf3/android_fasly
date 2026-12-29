@@ -313,7 +313,7 @@ fun PromotionsScreen(ctx: AppCtx) {
     var activePast by remember { mutableStateOf<String?>(null) }
     var pastDetail by remember { mutableStateOf<JsonObject?>(null) }
 
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, ctx.churchId) {
         val result = apiResult { ctx.api.listOf("/service-years") }
         result.onSuccess { rows ->
             years = rows.sortedByDescending { it.s("name") }
@@ -354,6 +354,7 @@ fun PromotionsScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx, onChanged = { refresh += 1; preview = null }) }
             error?.let { item { ErrorBox(it, onRetry = { refresh += 1 }) } }
             if (tab == 0) {
                 item {

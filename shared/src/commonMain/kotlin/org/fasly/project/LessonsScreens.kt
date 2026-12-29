@@ -327,9 +327,15 @@ fun SubscriptionScreen(ctx: AppCtx) {
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
 
-    LaunchedEffect(refresh) {
+    val isSuper = ctx.profile?.roleKey == "super_admin"
+    LaunchedEffect(refresh, ctx.churchId) {
+        if (isSuper && ctx.churchId.isNullOrBlank()) {
+            data = null
+            error = null
+            return@LaunchedEffect
+        }
         val result = apiResult {
-            val churchId = ctx.profile?.churchId ?: ctx.churchId
+            val churchId = if (isSuper) ctx.churchId else (ctx.churchId ?: ctx.profile?.churchId)
             ctx.api.objOf("/saas/subscription", if (churchId != null) mapOf("church_id" to churchId) else emptyMap())
         }
         result.onSuccess { data = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل الاشتراك.") }
@@ -349,8 +355,10 @@ fun SubscriptionScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx) }
             when {
                 error != null && data == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
+                isSuper && ctx.churchId.isNullOrBlank() -> item { EmptyBox("اختار كنيسة", "اختار كنيسة من فوق لعرض اشتراكها.", "⛪") }
                 data == null -> item { LoadingBox() }
                 else -> {
                     item {

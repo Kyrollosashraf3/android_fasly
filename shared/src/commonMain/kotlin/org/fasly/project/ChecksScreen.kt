@@ -340,7 +340,7 @@ fun ChecksScreen(
 
     LaunchedEffect(dirty, saving, canWrite, selectedClassId, date) {
         if (canWrite && dirty && !saving) {
-            delay(10_000)
+            delay(60_000)
             save(silent = true)
         }
     }

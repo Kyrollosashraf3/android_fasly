@@ -423,10 +423,10 @@ fun AttendanceScreen(
         }
     }
 
-    // Auto-save every 10 seconds while there are unsaved ticks.
+    // Auto-save every 60 seconds while there are unsaved ticks.
     LaunchedEffect(dirty, saving, canWrite, selectedClassId, date) {
         if (canWrite && dirty && !saving) {
-            delay(10_000)
+            delay(60_000)
             save(silent = true)
         }
     }
