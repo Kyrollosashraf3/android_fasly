@@ -470,6 +470,10 @@ private fun HomePerformanceContent(
 
 @Composable
 fun HomeScreen(ctx: AppCtx) {
+    if (ctx.profile?.roleKey == "user") {
+        BoyHomeScreen(ctx)
+        return
+    }
     val profile = ctx.profile
     var perf by remember { mutableStateOf<JsonObject?>(null) }
     var perfError by remember { mutableStateOf<String?>(null) }
