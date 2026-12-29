@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +40,18 @@ fun GroupsScreen(ctx: AppCtx) {
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var assignTo by remember { mutableStateOf<JsonObject?>(null) }
+    var sheetMode by remember { mutableStateOf("unassigned") }
+    var sheetQuery by remember { mutableStateOf("") }
+    var showDistributed by remember { mutableStateOf(false) }
+    var distQuery by remember { mutableStateOf("") }
+    var distBoy by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var actionBoy by remember { mutableStateOf<Pair<JsonObject, JsonObject>?>(null) }
+    var movingBoy by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var search by remember { mutableStateOf("") }
     val (rows, dirError) = rememberDirectory(ctx)
     val canWrite = ctx.profile?.canWriteGroups() == true
 
-    LaunchedEffect(refresh, ctx.selectedClassId) {
+    LaunchedEffect(refresh, ctx.selectedClassId, ctx.churchId) {
         val result = apiResult {
             ctx.api.objOf("/groups", mapOf("class_id" to ctx.selectedClassId.orEmpty()))
         }
@@ -50,6 +60,94 @@ fun GroupsScreen(ctx: AppCtx) {
     val groups = board?.list("groups", "teachers").orEmpty()
     val unassigned = board?.list("unassigned").orEmpty()
     val allBoys = (rows ?: emptyList()).boysOf(ctx.selectedClassId)
+
+    // boy assignment id -> every group (teacher id + name) holding him
+    val boyGroups = mutableMapOf<String, MutableList<Pair<String, String>>>()
+    groups.forEach { group ->
+        val teacherId = group.s("teacher_id", "id")
+        val teacherName = group.s("teacher_name", "name").ifBlank { "خادم" }
+        group.list("boys").forEach { boy ->
+            val boyId = boy.s("id", "assignment_id", "boy_id")
+            if (boyId.isNotBlank()) {
+                boyGroups.getOrPut(boyId) { mutableListOf() }.add(teacherId to teacherName)
+            }
+        }
+    }
+    val groupedBoys = boyGroups.keys.mapNotNull { id -> allBoys.firstOrNull { it.assignmentId == id } }
+
+    fun assignBoy(boyId: String, boyName: String, teacherId: String, teacherName: String) {
+        scope.launch {
+            val result = apiResult {
+                ctx.api.mutate(
+                    "POST", "/groups/assign",
+                    jsonObjectOf(
+                        "teacher_id" to jNum(teacherId),
+                        "boy_ids" to jsonArrayOf(listOf(jNum(boyId)))
+                    )
+                )
+            }
+            if (result.isSuccess) {
+                refresh += 1
+                ctx.say("تم إضافة $boyName لمجموعة $teacherName.")
+            } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الإضافة.") ?: "")
+        }
+    }
+
+    fun removeBoy(boyId: String, boyName: String, teacherId: String) {
+        scope.launch {
+            val result = apiResult {
+                ctx.api.mutate(
+                    "POST", "/groups/unassign",
+                    jsonObjectOf(
+                        "boy_ids" to jsonArrayOf(listOf(jNum(boyId))),
+                        "teacher_id" to jOptNum(teacherId)
+                    )
+                )
+            }
+            if (result.isSuccess) {
+                refresh += 1
+                ctx.say("تم إخراج $boyName من المجموعة.")
+            } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر التنفيذ.") ?: "")
+        }
+    }
+
+    fun moveBoy(boyId: String, boyName: String, fromTeacherId: String, toTeacherId: String, toTeacherName: String) {
+        scope.launch {
+            val assign = apiResult {
+                ctx.api.mutate(
+                    "POST", "/groups/assign",
+                    jsonObjectOf(
+                        "teacher_id" to jNum(toTeacherId),
+                        "boy_ids" to jsonArrayOf(listOf(jNum(boyId)))
+                    )
+                )
+            }
+            if (assign.isFailure) {
+                ctx.say(assign.exceptionOrNull()?.fsMessage("تعذر النقل.") ?: "")
+                return@launch
+            }
+            apiResult {
+                ctx.api.mutate(
+                    "POST", "/groups/unassign",
+                    jsonObjectOf(
+                        "boy_ids" to jsonArrayOf(listOf(jNum(boyId))),
+                        "teacher_id" to jOptNum(fromTeacherId)
+                    )
+                )
+            }
+            refresh += 1
+            ctx.say("تم نقل $boyName إلى مجموعة $toTeacherName.")
+        }
+    }
+
+    val q = search.trim()
+    val visibleGroups = if (q.isBlank()) groups else groups.filter { group ->
+        matchesArabicSearch(group.s("teacher_name", "name"), search) ||
+            group.list("boys").any { matchesArabicSearch(it.s("full_name", "boy_name"), search) }
+    }
+    val visibleUnassigned = if (q.isBlank()) unassigned else unassigned.filter {
+        matchesArabicSearch(it.s("full_name", "boy_name"), search)
+    }
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
@@ -66,18 +164,39 @@ fun GroupsScreen(ctx: AppCtx) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item { ClassChips(ctx) }
+            item { SearchField(search, { search = it }, "ابحث باسم الخادم أو الولد...") }
             item {
-                Text(
-                    "${allBoys.size} ولد · ${groups.size} خادم · ${unassigned.size} غير موزعين",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Info
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FsButton(
+                        "متوزعين (${groupedBoys.size})",
+                        onClick = {
+                            distQuery = ""
+                            distBoy = null
+                            showDistributed = true
+                        },
+                        kind = "soft"
+                    )
+                }
+            }
+            item {
+                FsCard(
+                    gradient = listOf(Navy, NavySoft),
+                    padding = 16.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("توزيع الافتقاد", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(
+                        "${allBoys.size} ولد · ${groups.size} خادم · ${unassigned.size} غير موزعين",
+                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
             }
             when {
                 error != null && board == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 board == null -> item { LoadingBox() }
                 groups.isEmpty() -> item { EmptyBox("مفيش مجموعات", "لسه مفيش خدام ليهم مجموعات في الفصل ده.", "🧩") }
-                else -> items(groups) { group ->
+                visibleGroups.isEmpty() -> item { EmptyBox("لا توجد نتائج", "جرّب بحث مختلف.", "🔍") }
+                else -> items(visibleGroups) { group ->
                     val teacherName = group.s("teacher_name", "name").ifBlank { "خادم" }
                     val boys = group.list("boys")
                     FsCard {
@@ -89,7 +208,11 @@ fun GroupsScreen(ctx: AppCtx) {
                                 Text("${boys.size} ولد في المجموعة", style = MaterialTheme.typography.bodySmall, color = Info)
                             }
                             if (canWrite) {
-                                RoundGlyph("＋", onClick = { assignTo = group }, tint = NavyDark, bg = Gold, size = 34.dp)
+                                RoundGlyph("＋", onClick = {
+                                    sheetMode = "unassigned"
+                                    sheetQuery = ""
+                                    assignTo = group
+                                }, tint = NavyDark, bg = Gold, size = 34.dp)
                             }
                         }
                         if (boys.isEmpty()) {
@@ -101,34 +224,20 @@ fun GroupsScreen(ctx: AppCtx) {
                                     FsChip(
                                         boy.s("full_name", "boy_name").ifBlank { "ولد #$boyId" },
                                         selected = false,
-                                        onClick = {
-                                            if (canWrite) scope.launch {
-                                                val result = apiResult {
-                                                    ctx.api.mutate(
-                                                        "POST", "/groups/unassign",
-                                                        jsonObjectOf(
-                                                            "boy_ids" to jsonArrayOf(listOf(jNum(boyId))),
-                                                            "teacher_id" to jOptNum(group.sOrNull("teacher_id", "id"))
-                                                        )
-                                                    )
-                                                }
-                                                if (result.isSuccess) { refresh += 1; ctx.say("تم إخراج الولد من المجموعة.") }
-                                                else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر التنفيذ.") ?: "")
-                                            }
-                                        }
+                                        onClick = { if (canWrite) actionBoy = group to boy }
                                     )
                                 }
                             }
                             if (canWrite) {
-                                Text("اضغط على الولد لإخراجه من مجموعة الخادم", style = MaterialTheme.typography.labelSmall, color = Info)
+                                Text("اضغط على الولد للخروج من المجموعة أو نقله لخادم آخر", style = MaterialTheme.typography.labelSmall, color = Info)
                             }
                         }
                     }
                 }
             }
-            if (unassigned.isNotEmpty()) {
-                item { SectionHeader("أولاد بدون مجموعة", "${unassigned.size}") }
-                items(unassigned) { boy ->
+            if (visibleUnassigned.isNotEmpty()) {
+                item { SectionHeader("أولاد بدون مجموعة", "${visibleUnassigned.size}") }
+                items(visibleUnassigned) { boy ->
                     ListCard(
                         title = boy.s("full_name", "boy_name").ifBlank { "ولد" },
                         subtitle = boy.sOrNull("class_name"),
@@ -140,39 +249,148 @@ fun GroupsScreen(ctx: AppCtx) {
         }
     }
 
+    // Add boys to one servant's group (unassigned or already distributed).
     assignTo?.let { group ->
         val teacherId = group.s("teacher_id", "id")
+        val teacherName = group.s("teacher_name", "name").ifBlank { "خادم" }
         val taken = group.list("boys").mapNotNull { it.sOrNull("id", "assignment_id", "boy_id") }.toSet()
-        val alreadyEverywhere = groups.flatMap { it.list("boys") }.mapNotNull { it.sOrNull("id", "assignment_id", "boy_id") }.toSet()
-        val candidates = allBoys.filter { it.assignmentId !in taken && it.assignmentId !in alreadyEverywhere }
-        Sheet("إضافة أولاد لمجموعة ${group.s("teacher_name", "name")}", onDismiss = { assignTo = null }) {
+        val candidates = if (sheetMode == "unassigned") {
+            allBoys.filter { it.assignmentId !in boyGroups.keys }
+        } else {
+            allBoys.filter { it.assignmentId in boyGroups.keys && it.assignmentId !in taken }
+        }.filter { matchesArabicSearch(it.fullName, sheetQuery) }
+        Sheet("إضافة أولاد لمجموعة $teacherName", onDismiss = { assignTo = null }) {
+            SearchField(sheetQuery, { sheetQuery = it }, "ابحث باسم الولد...")
+            ChipRow {
+                FsChip("بدون مجموعة", sheetMode == "unassigned", { sheetMode = "unassigned" })
+                FsChip("متوزعين", sheetMode == "distributed", { sheetMode = "distributed" })
+            }
             if (candidates.isEmpty()) {
-                EmptyBox("مفيش أولاد متاحين", "كل الأولاد موزعين على مجموعات.", "👌")
+                EmptyBox(
+                    "مفيش أولاد متاحين",
+                    if (sheetMode == "unassigned") "كل الأولاد موزعين على مجموعات." else "مفيش أولاد متوزعين تانيين.",
+                    "👌"
+                )
             } else {
                 candidates.forEach { boy ->
+                    val holders = boyGroups[boy.assignmentId].orEmpty().map { it.second }
                     ListCard(
                         title = boy.fullName,
-                        subtitle = boy.className,
+                        subtitle = if (sheetMode == "distributed") "مع: ${holders.joinToString("، ")}" else boy.className,
                         onClick = {
-                            scope.launch {
-                                val result = apiResult {
-                                    ctx.api.mutate(
-                                        "POST", "/groups/assign",
-                                        jsonObjectOf(
-                                            "teacher_id" to jNum(teacherId),
-                                            "boy_ids" to jsonArrayOf(listOf(jNum(boy.assignmentId)))
-                                        )
-                                    )
-                                }
-                                if (result.isSuccess) {
-                                    assignTo = null
-                                    refresh += 1
-                                    ctx.say("تم إضافة ${boy.fullName} للمجموعة.")
-                                } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الإضافة.") ?: "")
-                            }
+                            assignTo = null
+                            assignBoy(boy.assignmentId, boy.fullName, teacherId, teacherName)
                         },
                         leading = { Avatar(boy.fullName, 38.dp) },
                         trailing = { RoundGlyph("＋", onClick = {}, size = 30.dp, tint = NavyDark, bg = Gold) }
+                    )
+                }
+            }
+        }
+    }
+
+    // Top button: already-distributed boys; pick one then pick a group to add him to.
+    if (showDistributed) {
+        Sheet("الأولاد المتوزعين", onDismiss = { showDistributed = false; distBoy = null }) {
+            val picked = distBoy
+            if (picked == null) {
+                SearchField(distQuery, { distQuery = it }, "ابحث باسم الولد...")
+                val list = groupedBoys.filter { matchesArabicSearch(it.fullName, distQuery) }
+                if (list.isEmpty()) {
+                    EmptyBox("مفيش أولاد متوزعين", "جرّب بحث مختلف.", "🔍")
+                } else {
+                    list.forEach { boy ->
+                        val holders = boyGroups[boy.assignmentId].orEmpty().map { it.second }
+                        ListCard(
+                            title = boy.fullName,
+                            subtitle = "مع: ${holders.joinToString("، ")}",
+                            onClick = { distBoy = boy.assignmentId to boy.fullName },
+                            leading = { Avatar(boy.fullName, 38.dp) },
+                            trailing = { RoundGlyph("＋", onClick = { distBoy = boy.assignmentId to boy.fullName }, size = 30.dp, tint = NavyDark, bg = Gold) }
+                        )
+                    }
+                }
+            } else {
+                val (boyId, boyName) = picked
+                val options = groups.filter { g -> g.list("boys").none { it.s("id", "assignment_id", "boy_id") == boyId } }
+                Text("أضف $boyName إلى مجموعة:", style = MaterialTheme.typography.titleSmall, color = Navy)
+                if (options.isEmpty()) {
+                    Text("الولد موجود بالفعل في كل مجموعات الفصل.", style = MaterialTheme.typography.bodySmall, color = Info)
+                } else {
+                    options.forEach { g ->
+                        val tid = g.s("teacher_id", "id")
+                        val tname = g.s("teacher_name", "name").ifBlank { "خادم" }
+                        ListCard(
+                            title = tname,
+                            subtitle = "${g.list("boys").size} ولد",
+                            onClick = {
+                                distBoy = null
+                                showDistributed = false
+                                assignBoy(boyId, boyName, tid, tname)
+                            },
+                            leading = { Avatar(tname, 36.dp) }
+                        )
+                    }
+                }
+                FsButton("رجوع", onClick = { distBoy = null }, kind = "soft", modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    // Tapping a boy in a group: leave the group or move to another servant.
+    actionBoy?.let { (group, boy) ->
+        val boyId = boy.s("id", "assignment_id", "boy_id")
+        val boyName = boy.s("full_name", "boy_name").ifBlank { "ولد" }
+        val teacherId = group.s("teacher_id", "id")
+        val teacherName = group.s("teacher_name", "name").ifBlank { "خادم" }
+        AlertDialog(
+            onDismissRequest = { actionBoy = null },
+            title = { Text(boyName) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("في مجموعة $teacherName", style = MaterialTheme.typography.bodySmall, color = Info)
+                    FsButton(
+                        "خروج من المجموعة",
+                        onClick = {
+                            actionBoy = null
+                            removeBoy(boyId, boyName, teacherId)
+                        },
+                        kind = "danger",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FsButton(
+                        "نقل لخادم آخر",
+                        onClick = {
+                            actionBoy = null
+                            movingBoy = Triple(boyId, boyName, teacherId)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionBoy = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    movingBoy?.let { (boyId, boyName, fromTeacherId) ->
+        Sheet("نقل $boyName", onDismiss = { movingBoy = null }) {
+            val options = groups.filter { g -> g.list("boys").none { it.s("id", "assignment_id", "boy_id") == boyId } }
+            if (options.isEmpty()) {
+                Text("الولد موجود بالفعل في كل مجموعات الفصل.", style = MaterialTheme.typography.bodySmall, color = Info)
+            } else {
+                options.forEach { g ->
+                    val tid = g.s("teacher_id", "id")
+                    val tname = g.s("teacher_name", "name").ifBlank { "خادم" }
+                    ListCard(
+                        title = tname,
+                        subtitle = "${g.list("boys").size} ولد",
+                        onClick = {
+                            movingBoy = null
+                            moveBoy(boyId, boyName, fromTeacherId, tid, tname)
+                        },
+                        leading = { Avatar(tname, 36.dp) }
                     )
                 }
             }
