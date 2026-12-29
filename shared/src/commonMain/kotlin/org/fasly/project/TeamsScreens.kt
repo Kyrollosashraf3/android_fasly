@@ -409,13 +409,48 @@ fun TeamsScreen(ctx: AppCtx) {
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<JsonObject?>(null) }
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
+    var query by remember { mutableStateOf("") }
+    var membersByTeam by remember { mutableStateOf<Map<String, List<JsonObject>>>(emptyMap()) }
+    val (directory, _) = rememberDirectory(ctx)
     val canWrite = ctx.profile?.canWriteTeams() == true
 
-    LaunchedEffect(refresh, ctx.selectedClassId) {
+    LaunchedEffect(refresh, ctx.selectedClassId, ctx.churchId) {
         val result = apiResult {
             ctx.api.listOf("/teams", mapOf("class_id" to ctx.selectedClassId.orEmpty()))
         }
-        result.onSuccess { rows = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل الفرق.") }
+        result.onSuccess { list ->
+            rows = list
+            error = null
+            // Every team's members, so a name search can say which team he is in.
+            val loaded = mutableMapOf<String, List<JsonObject>>()
+            list.forEach { team ->
+                val teamId = team.s("id")
+                if (teamId.isNotBlank()) {
+                    loaded[teamId] = runCatching {
+                        ctx.api.listOf("/team-members", mapOf("team_id" to teamId))
+                    }.getOrDefault(emptyList())
+                }
+            }
+            membersByTeam = loaded
+        }.onFailure { error = it.fsMessage("تعذر تحميل الفرق.") }
+    }
+
+    // Who is in which team: assignment id -> team names
+    val teamsOfPerson = mutableMapOf<String, MutableList<String>>()
+    rows.orEmpty().forEach { team ->
+        val teamName = team.s("team_name").ifBlank { "فريق" }
+        membersByTeam[team.s("id")].orEmpty().forEach { member ->
+            member.sOrNull("assignment_id")?.let { id ->
+                teamsOfPerson.getOrPut(id) { mutableListOf() }.add(teamName)
+            }
+        }
+    }
+    val searchResults = if (query.isBlank()) emptyList() else {
+        val classRows = (directory ?: emptyList()).filter {
+            it.isActive && (ctx.selectedClassId == null || it.classId == ctx.selectedClassId) &&
+                (it.roleKey == "user" || it.roleKey in setOf("teacher", "admin"))
+        }
+        classRows.filter { matchesArabicSearch(it.fullName, query) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -436,7 +471,34 @@ fun TeamsScreen(ctx: AppCtx) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item { ClassChips(ctx) }
-            when {
+            item { SearchField(query, { query = it }, "ابحث باسم الولد أو الخادم...") }
+            if (query.isNotBlank()) {
+                if (searchResults.isEmpty()) {
+                    item { EmptyBox("لا توجد نتائج", "جرّب اسم تاني.", "🔍") }
+                } else {
+                    items(searchResults, key = { it.assignmentId }) { person ->
+                        val teamNames = teamsOfPerson[person.assignmentId].orEmpty()
+                        val roleText = if (person.roleKey == "user") "ولد" else "خادم"
+                        ListCard(
+                            title = person.fullName,
+                            subtitle = "$roleText · " + if (teamNames.isEmpty()) "مش في أي فريق" else "فريق: ${teamNames.joinToString("، ")}",
+                            leading = { Avatar(person.fullName, 38.dp) },
+                            trailing = if (teamNames.isNotEmpty()) {
+                                {
+                                    val teamId = rows.orEmpty().firstOrNull { team ->
+                                        membersByTeam[team.s("id")].orEmpty().any {
+                                            it.sOrNull("assignment_id") == person.assignmentId
+                                        }
+                                    }?.s("id").orEmpty()
+                                    RoundGlyph("👁", onClick = {
+                                        if (teamId.isNotBlank()) ctx.push(Dest.TeamDetail(teamId, teamNames.first()))
+                                    }, size = 32.dp)
+                                }
+                            } else null
+                        )
+                    }
+                }
+            } else when {
                 error != null && rows == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 rows == null -> item { LoadingBox() }
                 rows!!.isEmpty() -> item { EmptyBox("مفيش فرق", "أنشئ أول فريق من زرار ＋ فوق.", "🚩") }
@@ -515,6 +577,7 @@ fun TeamDetailScreen(ctx: AppCtx, teamId: String, teamName: String) {
     var refresh by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf(0) }
     var adding by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
     val (rows, _) = rememberDirectory(ctx)
     val canWrite = ctx.profile?.canWriteTeams() == true
 
@@ -559,11 +622,7 @@ fun TeamDetailScreen(ctx: AppCtx, teamId: String, teamName: String) {
                         trailing = if (canWrite) {
                             {
                                 RoundGlyph("✕", onClick = {
-                                    scope.launch {
-                                        val result = apiResult { ctx.api.mutate("DELETE", "/team-members/${member.s("id")}") }
-                                        if (result.isSuccess) { refresh += 1; ctx.say("تم إزالة $name من الفريق.") }
-                                        else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الإزالة.") ?: "")
-                                    }
+                                    pendingRemove = member.s("id") to name
                                 }, size = 32.dp, tint = Danger, bg = DangerSoft)
                             }
                         } else null
@@ -571,6 +630,23 @@ fun TeamDetailScreen(ctx: AppCtx, teamId: String, teamName: String) {
                 }
             }
         }
+    }
+
+    pendingRemove?.let { (memberId, name) ->
+        ConfirmDialog(
+            "إزالة من الفريق",
+            "سيتم إزالة $name من الفريق. هل أنت متأكد؟",
+            confirmLabel = "إزالة",
+            onConfirm = {
+                pendingRemove = null
+                scope.launch {
+                    val result = apiResult { ctx.api.mutate("DELETE", "/team-members/$memberId") }
+                    if (result.isSuccess) { refresh += 1; ctx.say("تم إزالة $name من الفريق.") }
+                    else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الإزالة.") ?: "")
+                }
+            },
+            onDismiss = { pendingRemove = null }
+        )
     }
 
     if (adding) {
