@@ -155,6 +155,43 @@ class ApiClient(
         }
     }
 
+    /** Upload one file under a custom multipart field name (face API uses `file`). */
+    suspend fun uploadField(path: String, field: String, file: PickedImage): JsonElement? {
+        if (baseUrl.isBlank()) {
+            throw IllegalStateException("Server URL is required. Set FASLY_API_BASE_URL before building the app.")
+        }
+        val response = httpClient.request(url(path, emptyMap(), addChurchQuery = false)) {
+            method = HttpMethod.Post
+            header(HttpHeaders.Accept, "application/json")
+            token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+            churchIdProvider()?.takeIf(String::isNotBlank)?.let {
+                header("X-Church-Id", it)
+            }
+            setBody(MultiPartFormDataContent(formData {
+                val safeName = file.name.replace("\"", "").ifBlank { "image.jpg" }
+                append(
+                    key = field,
+                    value = file.bytes,
+                    headers = Headers.build {
+                        append(HttpHeaders.ContentType, file.contentType)
+                        append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                    }
+                )
+            }))
+        }
+        val responseText = response.bodyAsText()
+        if (response.status.value == 401) logout()
+        if (response.status.value !in 200..299) {
+            throw ApiException(response.status.value, responseText)
+        }
+        if (response.status.value == 204 || responseText.isBlank()) return null
+        return try {
+            Json.parseToJsonElement(responseText)
+        } catch (_: SerializationException) {
+            JsonPrimitive(responseText)
+        }
+    }
+
     /** Download a stored file (person photo) through the authenticated API. */
     suspend fun downloadBytes(path: String): ByteArray {
         if (baseUrl.isBlank()) {

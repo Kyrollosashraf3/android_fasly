@@ -1,7 +1,10 @@
 package org.fasly.project
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,15 +13,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +34,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,7 +51,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import org.fasly.project.api.ApiClient
-import org.fasly.project.auth.ClassOption
 import org.fasly.project.data.DirectoryRow
 import org.fasly.project.data.boysOf
 import org.fasly.project.data.loadDirectory
@@ -104,21 +114,100 @@ private fun decodeMarks(text: String): Map<String, AttendMark> = try {
 
 private fun numberOf(id: String): JsonPrimitive? = id.toLongOrNull()?.let(::JsonPrimitive)
 
+/* --------------------------------------------------------- date helpers */
+
+private val AR_MONTHS = listOf(
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+)
+
+private val AR_DAYS = listOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+
+private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
+    val y = year - if (month <= 2) 1 else 0
+    val era = (if (y >= 0) y else y - 399) / 400
+    val yoe = y - era * 400
+    val doy = (153 * (month + if (month > 2) -3 else 9) + 2) / 5 + day - 1
+    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097L + doe - 719468L
+}
+
+private fun isoToMillis(iso: String): Long? {
+    val parts = iso.split("-")
+    val y = parts.getOrNull(0)?.toIntOrNull() ?: return null
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: return null
+    val d = parts.getOrNull(2)?.toIntOrNull() ?: return null
+    return daysFromCivil(y, m, d) * 86_400_000L
+}
+
+private fun millisToIso(millis: Long): String {
+    val z = millis / 86_400_000L + 719468L
+    val era = (if (z >= 0) z else z - 146096) / 146097
+    val doe = z - era * 146097
+    val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    val y = yoe + era * 400
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val d = doy - (153 * mp + 2) / 5 + 1
+    val m = mp + if (mp < 10) 3 else -9
+    val year = y + if (m <= 2) 1 else 0
+    return "${year.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
+}
+
+private fun formatDateAr(iso: String): String {
+    val parts = iso.split("-")
+    val y = parts.getOrNull(0)?.toIntOrNull() ?: return iso
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: return iso
+    val d = parts.getOrNull(2)?.toIntOrNull() ?: return iso
+    val days = daysFromCivil(y, m, d)
+    val dow = (((days + 4) % 7 + 7) % 7).toInt()
+    val month = AR_MONTHS.getOrNull(m - 1) ?: ""
+    return "${AR_DAYS.getOrNull(dow) ?: ""} $d $month $y"
+}
+
+/* ------------------------------------------------------------- widgets */
+
+@Composable
+private fun AttendChip(label: String, checked: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val activeColor = Color(0xFF15803D)
+    val bg = if (checked) Color(0xFFDCF3E6) else Color.Transparent
+    val fg = when {
+        checked && !enabled -> activeColor.copy(alpha = 0.65f)
+        checked -> activeColor
+        !enabled -> Info.copy(alpha = 0.45f)
+        else -> Info
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            fontWeight = if (checked) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
 /**
  * The Friday attendance sheet with auto-save every 10 seconds while there are
  * unsaved ticks, plus a local draft backup (restored if the app is reopened
  * before saving).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttendanceScreen(
     api: ApiClient,
-    classes: List<ClassOption>,
     selectedClassId: String?,
-    onClassSelected: (String) -> Unit,
-    canWrite: Boolean
+    canWrite: Boolean,
+    onMessage: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
-    var dateInput by remember { mutableStateOf(lastFridayIso()) }
     var date by remember { mutableStateOf(lastFridayIso()) }
     var boys by remember { mutableStateOf<List<DirectoryRow>>(emptyList()) }
     var saved by remember { mutableStateOf<Map<String, AttendRecord>>(emptyMap()) }
@@ -131,6 +220,14 @@ fun AttendanceScreen(
     var autoSaveFailed by remember { mutableStateOf(false) }
     var autoNotified by remember { mutableStateOf(false) }
     var revision by remember { mutableStateOf(0) }
+
+    var search by remember { mutableStateOf("") }
+    var gender by remember { mutableStateOf("all") }
+    var teamId by remember { mutableStateOf("") }
+    var teams by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var teamMemberIds by remember { mutableStateOf<Set<String>?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showFace by remember { mutableStateOf(false) }
 
     val draftKey = if (!selectedClassId.isNullOrBlank() && date.isNotBlank()) {
         "attendance:$selectedClassId:$date"
@@ -148,7 +245,7 @@ fun AttendanceScreen(
         loading = true
         error = null
         try {
-            val directory = loadDirectory(api, classes.map { it.id to it.name })
+            val directory = loadDirectory(api, emptyList())
             val list = directory.boysOf(selectedClassId)
             val attendData = api.request(
                 "GET",
@@ -193,12 +290,51 @@ fun AttendanceScreen(
         reload()
     }
 
-    val selectedClass = classes.firstOrNull { it.id == selectedClassId }
+    // Teams of the class for the team filter.
+    LaunchedEffect(selectedClassId) {
+        teamId = ""
+        teamMemberIds = null
+        teams = if (selectedClassId.isNullOrBlank()) emptyList() else {
+            apiResult { api.listOf("/teams", mapOf("class_id" to selectedClassId)) }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    // Members of the picked team.
+    LaunchedEffect(teamId) {
+        teamMemberIds = if (teamId.isBlank()) null else {
+            apiResult { api.listOf("/team-members", mapOf("team_id" to teamId)) }
+                .getOrDefault(emptyList())
+                .mapNotNull { it.sOrNull("assignment_id") }
+                .toSet()
+        }
+    }
+
     val dirty = boys.any { boy ->
         val mark = marks[boy.assignmentId] ?: AttendMark()
         val record = saved[boy.assignmentId]
         if (record == null) mark.present
         else record.present != mark.present || record.liturgy != mark.liturgy || record.note != mark.note
+    }
+
+    /** Refresh the saved map only — nothing on the screen moves or reloads. */
+    suspend fun refreshSavedQuietly() {
+        if (selectedClassId.isNullOrBlank()) return
+        try {
+            val attendData = api.request(
+                "GET",
+                "/attendance",
+                mapOf("class_id" to selectedClassId, "action_date" to date)
+            ).data
+            val ids = boys.map { it.assignmentId }.toSet()
+            saved = parseAttendRows(attendData)
+                .filter { it.assignmentId in ids }
+                .associateBy { it.assignmentId }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the previous saved map; the next save still works.
+        }
     }
 
     fun save(silent: Boolean) {
@@ -259,8 +395,8 @@ fun AttendanceScreen(
                 autoSaveFailed = false
                 autoNotified = false
                 autoSavedAt = clockNow()
-                if (!silent) notice = "تم حفظ حضور $date."
-                revision += 1
+                if (!silent) onMessage("تم حفظ حضور $date.")
+                refreshSavedQuietly()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -302,40 +438,52 @@ fun AttendanceScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("الحضور", style = MaterialTheme.typography.headlineSmall, color = Navy)
-        Text(
-            "كشف حضور يوم الجمعة — الحفظ التلقائي كل 10 ثواني.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Info
-        )
-        if (classes.isNotEmpty()) {
+        // Date picker box + face attendance button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, NavyLine, RoundedCornerShape(14.dp))
+                    .clickable { showDatePicker = true }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                classes.forEach { option ->
-                    if (option.id == selectedClassId) {
-                        Button(onClick = { onClassSelected(option.id) }) { Text(option.name) }
-                    } else {
-                        OutlinedButton(onClick = { onClassSelected(option.id) }) { Text(option.name) }
-                    }
+                Text("📅", fontSize = 16.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    formatDateAr(date),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Navy,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text("▾", color = Info)
+            }
+            if (canWrite && !selectedClassId.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Navy)
+                        .clickable { showFace = true }
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        "بصمة الوجه",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        maxLines = 1
+                    )
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = dateInput,
-                onValueChange = { dateInput = it },
-                label = { Text("تاريخ الجمعة (YYYY-MM-DD)") },
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = {
-                date = dateInput.trim().ifBlank { lastFridayIso() }
-                dateInput = date
-                revision += 1
-            }) { Text("تحميل") }
-        }
+
         error?.let { MessageBanner(it, Danger) }
         notice?.let { MessageBanner(it, Success) }
         if (selectedClassId.isNullOrBlank()) {
@@ -349,22 +497,16 @@ fun AttendanceScreen(
         } else {
             val presentCount = boys.count { marks[it.assignmentId]?.present == true }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "${selectedClass?.name ?: ""} · $date",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Navy
-                    )
-                    Text(
-                        "الحاضرون: $presentCount من ${boys.size}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Info
-                    )
-                }
+                Text(
+                    "الحاضرون: $presentCount من ${boys.size}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Info,
+                    modifier = Modifier.weight(1f)
+                )
                 if (autoSaveFailed) {
-                    Text("تعذر الحفظ التلقائي — بنعيد المحاولة", color = Danger)
+                    Text("تعذر الحفظ التلقائي — بنعيد المحاولة", color = Danger, style = MaterialTheme.typography.labelSmall)
                 } else if (autoSavedAt != null) {
-                    Text("اتحفظ تلقائياً $autoSavedAt", color = Success)
+                    Text("اتحفظ تلقائياً $autoSavedAt", color = Success, style = MaterialTheme.typography.labelSmall)
                 }
             }
             if (canWrite) {
@@ -376,66 +518,105 @@ fun AttendanceScreen(
             } else {
                 Text("هذا الحساب للعرض فقط ولا يملأ كشف الحضور.", color = Info)
             }
+
+            // Filters: name, boy/girl, team
+            SearchField(search, { search = it }, "ابحث بالاسم...")
+            ChipRow {
+                FsChip("الكل", gender == "all", { gender = "all" })
+                FsChip("أولاد", gender == "m", { gender = "m" })
+                FsChip("بنات", gender == "f", { gender = "f" })
+            }
+            if (teams.isNotEmpty()) {
+                ChipRow {
+                    FsChip("كل الفرق", teamId.isBlank(), { teamId = "" })
+                    teams.forEach { team ->
+                        val id = team.s("id")
+                        FsChip(team.s("team_name").ifBlank { "فريق" }, teamId == id, { teamId = id })
+                    }
+                }
+            }
+
+            val q = search.trim().lowercase()
+            val visibleBoys = boys.filter { boy ->
+                val genderOk = gender == "all" || boy.gender == gender
+                val searchOk = q.isBlank() ||
+                    boy.fullName.lowercase().contains(q) ||
+                    boy.phone.lowercase().contains(q)
+                val teamOk = teamMemberIds?.contains(boy.assignmentId) ?: true
+                genderOk && searchOk && teamOk
+            }
+
             if (boys.isEmpty()) {
                 Text("لا يوجد أولاد في هذا الفصل.", color = Info)
+            } else if (visibleBoys.isEmpty()) {
+                EmptyBox("لا توجد نتائج", "جرّب بحث مختلف أو غيّر الفلتر.", "🔍")
             }
-            boys.forEach { boy ->
+            visibleBoys.forEach { boy ->
                 val mark = marks[boy.assignmentId] ?: AttendMark()
-                val record = saved[boy.assignmentId]
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                boy.fullName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Navy
-                            )
-                            if (record != null) {
-                                Text(
-                                    "محفوظ${if (record.liturgy) " · قداس" else ""}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Success
+                        Text(
+                            boy.fullName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Navy,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AttendChip("حضور", mark.present, canWrite && !saving) {
+                            marks = marks + (
+                                boy.assignmentId to
+                                    if (!mark.present) mark.copy(present = true)
+                                    else mark.copy(present = false, liturgy = false)
                                 )
-                            }
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = mark.present,
-                                    enabled = canWrite && !saving,
-                                    onCheckedChange = { checked ->
-                                        marks = marks + (
-                                            boy.assignmentId to
-                                                if (checked) mark.copy(present = true)
-                                                else mark.copy(present = false, liturgy = false)
-                                            )
-                                    }
+                        AttendChip("قداس", mark.liturgy, canWrite && !saving) {
+                            marks = marks + (
+                                boy.assignmentId to
+                                    if (!mark.liturgy) mark.copy(liturgy = true, present = true)
+                                    else mark.copy(liturgy = false)
                                 )
-                                Text("حضور")
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = mark.liturgy,
-                                    enabled = canWrite && !saving,
-                                    onCheckedChange = { checked ->
-                                        marks = marks + (
-                                            boy.assignmentId to
-                                                if (checked) mark.copy(liturgy = true, present = true)
-                                                else mark.copy(liturgy = false)
-                                            )
-                                    }
-                                )
-                                Text("قداس")
-                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = isoToMillis(date))
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { date = millisToIso(it) }
+                    showDatePicker = false
+                }) { Text("اختيار") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("إلغاء") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showFace && !selectedClassId.isNullOrBlank()) {
+        FaceSheet(
+            api = api,
+            classId = selectedClassId,
+            date = date,
+            boys = boys,
+            marks = marks,
+            onSetMark = { id, mark -> marks = marks + (id to mark) },
+            onMessage = onMessage,
+            onDismiss = { showFace = false }
+        )
     }
 }
