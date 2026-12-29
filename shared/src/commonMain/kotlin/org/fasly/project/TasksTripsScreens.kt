@@ -97,9 +97,8 @@ fun TasksScreen(ctx: AppCtx) {
                         title = row.s("task_name", "name").ifBlank { "مسابقة" },
                         subtitle = listOfNotNull(
                             row.sOrNull("value")?.let { "$it طايو" },
-                            row.sOrNull("due_date")?.let { "آخر ميعاد $it" },
-                            row.sOrNull("description")
-                        ).joinToString(" · ").ifBlank { "اضغط لتسجيل التسميع والمستحقات" },
+                            row.sOrNull("created_at")?.take(10)?.let { "📅 ${formatDateAr(it)}" }
+                        ).joinToString(" · " ).ifBlank { "اضغط لتسجيل التسميع والمستحقات" },
                         glyph = "🏆",
                         colors = PosterGradients[kotlin.math.abs(index + 1) % PosterGradients.size],
                         onClick = { ctx.push(Dest.TaskDetail(row.s("id"), row.s("task_name", "name"))) },
@@ -118,37 +117,11 @@ fun TasksScreen(ctx: AppCtx) {
     }
 
     if (showForm) {
-        val current = editing
-        FormSheet(
-            title = if (current == null) "مسابقة جديدة" else "تعديل المسابقة",
-            fields = listOf(
-                FormField("task_name", "اسم المسابقة", current?.s("task_name", "name").orEmpty()),
-                FormField("value", "قيمة الطايو", current?.s("value").orEmpty(), number = true, hint = "مثال: 10"),
-                FormField("due_date", "آخر ميعاد (YYYY-MM-DD)", current?.sOrNull("due_date").orEmpty()),
-                FormField("description", "الوصف", current?.sOrNull("description").orEmpty(), multiline = true),
-                FormField(
-                    "class_id", "الفصل", current?.sOrNull("class_id") ?: ctx.selectedClassId.orEmpty(),
-                    options = ctx.classes.map { it.id to it.name }
-                )
-            ),
+        TaskFormSheet(
+            ctx = ctx,
+            current = editing,
             onDismiss = { showForm = false },
-            onSubmit = { values ->
-                scope.launch {
-                    val body = jsonObjectOf(
-                        "task_name" to jStr(values["task_name"].orEmpty().trim()),
-                        "value" to jOptNum(values["value"]),
-                        "due_date" to jStrOpt(values["due_date"]),
-                        "description" to jStrOpt(values["description"]),
-                        "class_id" to jOptNum(values["class_id"] ?: ctx.selectedClassId)
-                    )
-                    val result = apiResult {
-                        if (current == null) ctx.api.mutate("POST", "/tasks", body)
-                        else ctx.api.mutate("PATCH", "/tasks/${current.s("id")}", body)
-                    }
-                    if (result.isSuccess) { showForm = false; refresh += 1; ctx.say("تم حفظ المسابقة.") }
-                    else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الحفظ.") ?: "")
-                }
-            }
+            onSaved = { showForm = false; refresh += 1 }
         )
     }
     deleting?.let { row ->
@@ -164,6 +137,119 @@ fun TasksScreen(ctx: AppCtx) {
             },
             onDismiss = { deleting = null }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskFormSheet(
+    ctx: AppCtx,
+    current: JsonObject?,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(current?.s("task_name", "name").orEmpty()) }
+    var value by remember { mutableStateOf(current?.sOrNull("value") ?: "") }
+    var date by remember { mutableStateOf(current?.sOrNull("created_at")?.take(10) ?: todayIso()) }
+    var classId by remember { mutableStateOf(current?.sOrNull("class_id") ?: ctx.selectedClassId.orEmpty()) }
+    var status by remember { mutableStateOf(current?.sOrNull("status") ?: "active") }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Sheet(if (current == null) "مسابقة جديدة" else "تعديل المسابقة", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("اسم المسابقة") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            label = { Text("قيمة الطايو") },
+            placeholder = { Text("مثال: 10") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("الفصل", style = MaterialTheme.typography.labelLarge, color = Navy)
+        ChipRow {
+            ctx.classes.forEach { klass ->
+                FsChip(klass.name, classId == klass.id, { classId = klass.id })
+            }
+        }
+        Text("تاريخ التسجيل", style = MaterialTheme.typography.labelLarge, color = Navy)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(PrimarySoft)
+                .clickable { showDatePicker = true }
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Text("📅 ${formatDateAr(date)}", style = MaterialTheme.typography.bodyMedium, color = Navy)
+        }
+        if (current != null) {
+            Text("حالة المسابقة", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                FsChip("نشطة", status == "active", { status = "active" })
+                FsChip("قديمة (متوقفة)", status == "inactive", { status = "inactive" })
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        FsButton(
+            "حفظ",
+            onClick = {
+                val valueNumber = value.trim().toDoubleOrNull()
+                if (name.isBlank()) { ctx.say("اكتب اسم المسابقة.") }
+                else if (valueNumber == null || valueNumber < 0) { ctx.say("أدخل عدد طايو صحيح.") }
+                else if (classId.isBlank()) { ctx.say("اختر الفصل.") }
+                else {
+                    scope.launch {
+                        val body = jsonObjectOf(
+                            "task_name" to jStr(name.trim()),
+                            "value" to jOptNum(value),
+                            "class_id" to jNum(classId),
+                            "created_at" to jStr(date)
+                        )
+                        val result = apiResult {
+                            if (current == null) ctx.api.mutate("POST", "/tasks", body)
+                            else ctx.api.mutate("PATCH", "/tasks/${current.s("id")}", jsonObjectOf(
+                                "task_name" to jStr(name.trim()),
+                                "value" to jOptNum(value),
+                                "class_id" to jNum(classId),
+                                "created_at" to jStr(date),
+                                "status" to jStr(status)
+                            ))
+                        }
+                        if (result.isSuccess) { onSaved(); ctx.say("تم حفظ المسابقة.") }
+                        else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الحفظ.") ?: "")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = isoToMillis(date))
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { date = millisToIso(it) }
+                    showDatePicker = false
+                }) { Text("اختيار") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("إلغاء") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
     }
 }
 
