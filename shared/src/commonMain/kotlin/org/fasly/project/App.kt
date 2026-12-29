@@ -490,7 +490,7 @@ private fun ScreenFor(ctx: AppCtx, dest: Dest) {
         Dest.FollowUp -> FollowUpPage(ctx)
         Dest.Checks -> ChecksPage(ctx)
         Dest.People -> PeopleScreen(ctx)
-        is Dest.Person -> PersonScreen(ctx, dest.personId)
+        is Dest.Person -> PersonScreen(ctx, dest.personId, dest.assignmentId)
         Dest.Classes -> ClassesScreen(ctx)
         Dest.Churches -> ChurchesScreen(ctx)
         Dest.Profile -> ProfileScreen(ctx)

@@ -18,7 +18,7 @@ sealed interface Dest {
     data object FollowUp : Dest
     data object Checks : Dest
     data object People : Dest
-    data class Person(val personId: String? = null) : Dest
+    data class Person(val personId: String? = null, val assignmentId: String? = null) : Dest
     data object Classes : Dest
     data object Churches : Dest
     data object Profile : Dest

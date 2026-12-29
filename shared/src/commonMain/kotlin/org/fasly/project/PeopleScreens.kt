@@ -47,11 +47,13 @@ fun PeopleScreen(ctx: AppCtx) {
     var refresh by remember { mutableStateOf(0) }
     val (rows, error) = rememberDirectory(ctx, refresh)
     var classFilter by remember { mutableStateOf(ctx.selectedClassId) }
+    val isSuperAdmin = ctx.profile?.roleKey == "super_admin"
     val list = (rows ?: emptyList()).filter { row ->
         val roleOk = when (filter) {
             "boys" -> row.roleKey == "user"
             "servants" -> row.roleKey in setOf("teacher", "admin", "general_admin")
             "leaders" -> row.roleKey in setOf("admin", "general_admin", "abona", "super_admin")
+            "other" -> row.roleKey in setOf("assistant", "inventory_assistant", "abona")
             else -> true
         }
         val classOk = classFilter == null || row.classId == classFilter
@@ -85,6 +87,9 @@ fun PeopleScreen(ctx: AppCtx) {
                     FsChip("أولاد", filter == "boys", { filter = "boys" }, glyph = "👦")
                     FsChip("خدام", filter == "servants", { filter = "servants" }, glyph = "🧑‍🏫")
                     FsChip("أمناء", filter == "leaders", { filter = "leaders" }, glyph = "🎓")
+                    if (isSuperAdmin) {
+                        FsChip("أخرى", filter == "other", { filter = "other" }, glyph = "⋯")
+                    }
                 }
             }
             if (ctx.classes.size > 1) {
@@ -104,7 +109,7 @@ fun PeopleScreen(ctx: AppCtx) {
                 list.isEmpty() -> item { EmptyBox("مفيش نتائج", "جرّب فلتر أو بحث تاني.", "👥") }
                 else -> items(list, key = { it.assignmentId }) { row ->
                     PersonRow(row) {
-                        if (canEdit) ctx.push(Dest.Person(row.personId))
+                        if (canEdit) ctx.push(Dest.Person(row.personId, row.assignmentId))
                     }
                 }
             }
@@ -126,208 +131,6 @@ private fun PersonRow(row: DirectoryRow, onClick: () -> Unit) {
         leading = { Avatar(row.fullName, 42.dp) },
         trailing = { Text("‹", style = MaterialTheme.typography.headlineSmall, color = Gold) }
     )
-}
-
-/* ============================================================ person form */
-
-@Composable
-fun PersonScreen(ctx: AppCtx, personId: String?) {
-    val scope = rememberCoroutineScope()
-    val isNew = personId == null
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var phone2 by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf("ذكر") }
-    var birthDate by remember { mutableStateOf("") }
-    var zone by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf("user") }
-    var classId by remember { mutableStateOf(ctx.selectedClassId) }
-    var loading by remember { mutableStateOf(!isNew) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var assignments by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
-
-    LaunchedEffect(personId) {
-        val id = personId ?: return@LaunchedEffect
-        loading = true
-        val result = apiResult {
-            val person = ctx.api.objOf("/persons/$id")
-            val rows = ctx.api.listOf("/user-assignments", mapOf("person_id" to id))
-            person to rows
-        }
-        result.onSuccess { (person, rows) ->
-            name = person?.s("full_name").orEmpty()
-            phone = person?.s("phone").orEmpty()
-            phone2 = person?.s("phone_2").orEmpty()
-            gender = person?.s("gender").orEmpty().ifBlank { "ذكر" }
-            birthDate = person?.s("birth_date").orEmpty()
-            zone = person?.s("zone").orEmpty()
-            address = person?.s("address").orEmpty()
-            note = person?.s("note").orEmpty()
-            assignments = rows
-            error = null
-        }.onFailure { error = it.fsMessage("تعذر تحميل بيانات الشخص.") }
-        loading = false
-    }
-
-    val canSave = ctx.profile?.canWriteBoys() == true
-
-    Column(Modifier.fillMaxSize()) {
-        FsTopBar(
-            title = if (isNew) "إضافة شخص" else "بيانات الشخص",
-            subtitle = name.takeIf { it.isNotBlank() },
-            onBack = { ctx.pop() }
-        )
-        if (loading) {
-            LoadingBox()
-        } else Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            error?.let { MessageBanner(it, Danger) }
-            FsCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(name.ifBlank { "؟" }, 52.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("البيانات الأساسية", style = MaterialTheme.typography.titleMedium, color = Navy)
-                        Text(
-                            if (isNew) "أضف الشخص ثم اختر دوره وفصله" else "عدّل بيانات الشخص",
-                            style = MaterialTheme.typography.bodySmall, color = Info
-                        )
-                    }
-                }
-                OutlinedTextField(name, { name = it }, label = { Text("الاسم الكامل") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(phone, { phone = it }, label = { Text("التليفون") }, singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(phone2, { phone2 = it }, label = { Text("تليفون 2") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                Text("النوع", style = MaterialTheme.typography.labelLarge, color = Navy)
-                ChipRow {
-                    FsChip("ذكر", gender == "ذكر", { gender = "ذكر" }, glyph = "👦")
-                    FsChip("أنثى", gender != "ذكر", { gender = "أنثى" }, glyph = "👧")
-                }
-                OutlinedTextField(birthDate, { birthDate = it }, label = { Text("تاريخ الميلاد (YYYY-MM-DD)") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(zone, { zone = it }, label = { Text("المنطقة") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(address, { address = it }, label = { Text("العنوان") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(note, { note = it }, label = { Text("ملاحظات") }, minLines = 2,
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-            }
-
-            if (isNew && canSave) {
-                FsCard {
-                    Text("الدور والفصل", style = MaterialTheme.typography.titleMedium, color = Navy)
-                    ChipRow {
-                        FsChip("ولد", role == "user", { role = "user" }, glyph = "👦")
-                        FsChip("خادم", role == "teacher", { role = "teacher" }, glyph = "🧑‍🏫")
-                        FsChip("أمين فصل", role == "admin", { role = "admin" }, glyph = "🎓")
-                        if (ctx.profile?.roleKey == "super_admin" || ctx.profile?.roleKey == "abona") {
-                            FsChip("أمين عام", role == "general_admin", { role = "general_admin" }, glyph = "🏅")
-                        }
-                    }
-                    if (role != "general_admin") {
-                        Text("الفصل", style = MaterialTheme.typography.labelLarge, color = Navy)
-                        ChipRow {
-                            ctx.classes.forEach { klass ->
-                                FsChip(klass.name, classId == klass.id, { classId = klass.id })
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!isNew && assignments.isNotEmpty()) {
-                FsCard {
-                    Text("التعيينات", style = MaterialTheme.typography.titleMedium, color = Navy)
-                    assignments.forEach { a ->
-                        val roleName = a.s("role_name").ifBlank { a.s("role_key") }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    ROLE_LABELS[roleName.lowercase()] ?: roleName.ifBlank { "تعيين #${a.s("id")}" },
-                                    style = MaterialTheme.typography.titleSmall, color = Navy
-                                )
-                                Text(
-                                    listOfNotNull(
-                                        a.sOrNull("class_name"),
-                                        if (a.b("is_active")) "نشط" else "غير نشط"
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = Info
-                                )
-                            }
-                            if (a.b("is_active") && ctx.profile?.canWriteDirectory() == true) {
-                                FsBadge("نشط", Success, SuccessSoft)
-                            }
-                        }
-                    }
-                }
-                PersonImagesSection(ctx.api, personId ?: "", ctx.profile)
-            }
-
-            if (canSave) {
-                FsButton(
-                    if (busy) "جاري الحفظ..." else if (isNew) "إضافة الشخص" else "حفظ التعديلات",
-                    enabled = !busy,
-                    onClick = {
-                        if (name.isBlank()) { error = "اكتب اسم الشخص أولاً."; return@FsButton }
-                        scope.launch {
-                            busy = true
-                            error = null
-                            val result = apiResult {
-                                val body = jsonObjectOf(
-                                    "full_name" to jStr(name.trim()),
-                                    "phone" to jStrOpt(phone),
-                                    "phone_2" to jStrOpt(phone2),
-                                    "gender" to jStr(gender),
-                                    "birth_date" to jStrOpt(birthDate),
-                                    "zone" to jStrOpt(zone),
-                                    "address" to jStrOpt(address),
-                                    "note" to jStrOpt(note)
-                                )
-                                if (isNew) {
-                                    val created = ctx.api.mutate("POST", "/persons", body).asObj()
-                                    val personIdNew = created?.sOrNull("id")
-                                    if (personIdNew != null) {
-                                        val roleId = when (role) {
-                                            "teacher" -> 2L
-                                            "admin" -> 3L
-                                            "general_admin" -> 4L
-                                            else -> 1L
-                                        }
-                                        ctx.api.mutate(
-                                            "POST", "/user-assignments",
-                                            jsonObjectOf(
-                                                "person_id" to jNum(personIdNew),
-                                                "role_id" to jNum(roleId.toString()),
-                                                "class_id" to jOptNum(if (role == "general_admin") null else classId),
-                                                "church_id" to jOptNum(ctx.churchId),
-                                                "is_active" to jBool(true)
-                                            )
-                                        )
-                                    }
-                                } else {
-                                    ctx.api.mutate("PATCH", "/persons/${personId ?: ""}", body)
-                                }
-                            }
-                            busy = false
-                            result.onSuccess {
-                                ctx.say(if (isNew) "تم إضافة الشخص." else "تم حفظ التعديلات.")
-                                ctx.pop()
-                            }.onFailure { error = it.fsMessage("تعذر الحفظ.") }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
 }
 
 /* ============================================================== classes */

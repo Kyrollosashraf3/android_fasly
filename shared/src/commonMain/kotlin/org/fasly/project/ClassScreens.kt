@@ -469,7 +469,7 @@ private fun RevealBoyActions(ctx: AppCtx, boy: DirectoryRow) {
         if (canEdit) {
             RoundGlyph(
                 "✎",
-                onClick = { ctx.push(Dest.Person(boy.personId)) },
+                onClick = { ctx.push(Dest.Person(boy.personId, boy.assignmentId)) },
                 tint = Gold,
                 bg = GoldSoft,
                 size = 32.dp

@@ -539,9 +539,8 @@ fun AttendanceScreen(
             val q = search.trim().lowercase()
             val visibleBoys = boys.filter { boy ->
                 val genderOk = gender == "all" || boy.gender == gender
-                val searchOk = q.isBlank() ||
-                    boy.fullName.lowercase().contains(q) ||
-                    boy.phone.lowercase().contains(q)
+                val searchOk = matchesArabicSearch(boy.fullName, search) ||
+                    (q.isNotBlank() && boy.phone.lowercase().contains(q))
                 val teamOk = teamMemberIds?.contains(boy.assignmentId) ?: true
                 genderOk && searchOk && teamOk
             }

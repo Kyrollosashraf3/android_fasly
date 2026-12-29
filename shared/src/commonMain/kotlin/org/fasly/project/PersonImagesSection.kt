@@ -78,7 +78,8 @@ internal fun parsePersonImages(data: JsonElement?): List<PersonImage> =
 fun PersonImagesSection(
     api: ApiClient,
     personId: String,
-    profile: AccountProfile?
+    profile: AccountProfile?,
+    refreshKey: Int = 0
 ) {
     val scope = rememberCoroutineScope()
     var images by remember(personId) { mutableStateOf<List<PersonImage>>(emptyList()) }
@@ -106,7 +107,7 @@ fun PersonImagesSection(
         }
     }
 
-    LaunchedEffect(personId, revision) {
+    LaunchedEffect(personId, revision, refreshKey) {
         reload()
     }
 
