@@ -193,11 +193,12 @@ class ApiClient(
     }
 
     /** Download a stored file (person photo) through the authenticated API. */
-    suspend fun downloadBytes(path: String): ByteArray {
+    suspend fun downloadBytes(path: String, query: Map<String, String> = emptyMap()): ByteArray {
         if (baseUrl.isBlank()) {
             throw IllegalStateException("Server URL is required. Set FASLY_API_BASE_URL before building the app.")
         }
-        val response = httpClient.request(url(path, emptyMap(), addChurchQuery = false)) {
+        val clean = query.filterValues { it.isNotBlank() }
+        val response = httpClient.request(url(path, clean, addChurchQuery = true)) {
             method = HttpMethod.Get
             token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
             churchIdProvider()?.takeIf(String::isNotBlank)?.let {

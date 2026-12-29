@@ -47,7 +47,7 @@ fun LessonsScreen(ctx: AppCtx) {
     val p = ctx.profile
     val canWrite = p?.canWriteLessons() == true
 
-    LaunchedEffect(refresh, ctx.selectedClassId, tab) {
+    LaunchedEffect(refresh, ctx.selectedClassId, tab, ctx.churchId) {
         val result: Result<Triple<List<JsonObject>, List<JsonObject>, List<JsonObject>>> = apiResult {
             when (tab) {
                 0 -> Triple<List<JsonObject>, List<JsonObject>, List<JsonObject>>(ctx.api.listOf("/lessons", mapOf("class_id" to ctx.selectedClassId.orEmpty())), emptyList(), emptyList())
@@ -86,7 +86,10 @@ fun LessonsScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (tabName != "مهامي") item { ClassChips(ctx) }
+            if (tabName != "مهامي") {
+                item { ChurchChips(ctx) }
+                item { ClassChips(ctx) }
+            }
             error?.let { item { ErrorBox(it, onRetry = { refresh += 1 }) } }
 
             if (tabName == "الدروس") {
@@ -199,7 +202,7 @@ fun ReferencesScreen(ctx: AppCtx) {
     var folderName by remember { mutableStateOf("") }
     val canWrite = ctx.profile?.canWriteReferences() == true
 
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, ctx.churchId) {
         val result = apiResult { ctx.api.listOf("/reference-folders") }
         result.onSuccess { folders = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل المراجع.") }
     }
@@ -208,7 +211,7 @@ fun ReferencesScreen(ctx: AppCtx) {
         files = null
         files = apiResult { ctx.api.listOf("/reference-folders/$id/images") }.getOrNull() ?: emptyList()
     }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, ctx.churchId) {
         val q = query.trim()
         if (q.isEmpty()) { searchFolders = emptyList(); searchFiles = emptyList(); return@LaunchedEffect }
         searching = true
@@ -237,6 +240,7 @@ fun ReferencesScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx) }
             item { SearchField(query, { query = it }, "ابحث في الفولدرات والملفات...") }
             error?.let { item { ErrorBox(it, onRetry = { refresh += 1 }) } }
 

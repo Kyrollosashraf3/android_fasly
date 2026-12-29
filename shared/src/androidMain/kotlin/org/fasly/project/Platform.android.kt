@@ -115,6 +115,28 @@ actual fun shareAppFile(): Boolean {
     }
 }
 
+actual fun shareBytesFile(filename: String, bytes: ByteArray, mime: String): Boolean {
+    val context = AppContextHolder.context ?: return false
+    return try {
+        val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+        val target = java.io.File(dir, filename)
+        target.outputStream().use { it.write(bytes) }
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "حفظ أو مشاركة الملف").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
 @Composable
 actual fun HandleBack(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)

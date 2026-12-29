@@ -129,6 +129,8 @@ actual fun HandleBack(enabled: Boolean, onBack: () -> Unit) {
     // iOS has no system back button; navigation is handled by the top bar.
 }
 
+actual fun shareBytesFile(filename: String, bytes: ByteArray, mime: String): Boolean = false
+
 actual fun openExternalUrl(url: String): Boolean {
     val nsUrl = NSURL.URLWithString(url) ?: return false
     val app = UIApplication.sharedApplication

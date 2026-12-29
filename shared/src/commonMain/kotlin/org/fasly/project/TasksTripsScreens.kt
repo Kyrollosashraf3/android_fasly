@@ -1056,32 +1056,83 @@ private fun RegisterSubscriptionSheet(
 
 /* ============================================================ birthdays */
 
+private val BDAY_MONTHS = listOf(
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"
+)
+
+private fun bdayMonthName(month: String): String = listOf(
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+).getOrNull(month.toIntOrNull()?.minus(1) ?: -1) ?: month
+
+private fun isFemaleGender(raw: String): Boolean {
+    val g = raw.trim().lowercase()
+    return g == "f" || g == "female" || g.contains("انث") || g.contains("أنث") || g == "بنت" || g == "فتاة"
+}
+
+private fun isMaleGender(raw: String): Boolean {
+    val g = raw.trim().lowercase()
+    return g == "m" || g == "male" || g.contains("ذكر") || g == "ولد"
+}
+
 @Composable
 fun BirthdaysScreen(ctx: AppCtx) {
-    var data by remember { mutableStateOf<Any?>(null) }
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var kind by remember { mutableStateOf("boys") }
+    var window by remember { mutableStateOf("twoweek") }
+    var month by remember { mutableStateOf("") }
+    var gender by remember { mutableStateOf("") }
+    var showCompetition by remember { mutableStateOf(false) }
+    val (dir, _) = rememberDirectory(ctx)
+    val canManageCompetition = ctx.profile?.canManageTasks() == true
+    val canSeeServants = ctx.profile?.roleKey != "user" && ctx.profile?.roleKey != "teacher"
+    val effectiveKind = if (kind == "teachers" && !canSeeServants) "boys" else kind
 
-    LaunchedEffect(refresh, ctx.selectedClassId) {
-        val result = apiResult {
-            val raw = ctx.api.request("GET", "/dashboard/birthdays", mapOf("class_id" to ctx.selectedClassId.orEmpty())).data
-            raw
+    LaunchedEffect(refresh, ctx.selectedClassId, ctx.churchId, effectiveKind, window, month) {
+        val query = buildMap {
+            put("kind", effectiveKind)
+            put("class_id", ctx.selectedClassId.orEmpty())
+            if (month.isNotBlank()) put("month", month) else put("window", if (window == "month") "month" else "twoweek")
         }
-        result.onSuccess { data = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل أعياد الميلاد.") }
+        val result = apiResult { ctx.api.objOf("/dashboard/birthdays", query) }
+        result.onSuccess { data = it; error = null }
+            .onFailure { error = it.fsMessage("تعذر تحميل أعياد الميلاد.") }
     }
 
-    val rows: List<JsonObject> = when (val d = data) {
-        is kotlinx.serialization.json.JsonObject -> d.list("boys") + d.list("servants") + d.list("teachers") + d.list("items") + d.list("rows")
-        is kotlinx.serialization.json.JsonArray -> d.objects()
-        else -> emptyList()
+    val allRows = data?.list("items", "boys", "rows").orEmpty()
+    val genderById = (dir ?: emptyList()).associate { it.assignmentId to it.gender }
+    val rows = allRows.filter { row ->
+        when (gender) {
+            "m" -> {
+                val g = genderById[row.s("id")] ?: row.sOrNull("gender") ?: ""
+                g.isBlank() || isMaleGender(g)
+            }
+            "f" -> {
+                val g = genderById[row.s("id")] ?: row.sOrNull("gender") ?: ""
+                isFemaleGender(g)
+            }
+            else -> true
+        }
     }
+    val classBoys = if (ctx.selectedClassId != null) {
+        rows.filter { it.s("kind") == "boy" && it.s("class_id") == ctx.selectedClassId }
+    } else emptyList()
+    val canCreateCompetition = canManageCompetition && effectiveKind == "boys" && month.isNotBlank() &&
+        ctx.selectedClassId != null && classBoys.isNotEmpty()
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
             title = "أعياد الميلاد",
-            subtitle = "مناسبات الشهر القادم",
+            subtitle = data?.let { "${it.i("count")} مناسبة · " + if (month.isNotBlank()) "شهر ${bdayMonthName(month)}" else if (window == "month") "هذا الشهر" else "خلال أسبوعين" }
+                ?: "مواليد قريبين",
             onBack = if (!ctx.isRoot) ({ ctx.pop() }) else null,
             actions = {
+                if (canCreateCompetition) {
+                    RoundGlyph("🏆", onClick = { showCompetition = true }, tint = NavyDark, bg = Gold, size = 34.dp)
+                }
                 RoundGlyph("↻", onClick = { refresh += 1 }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f), size = 34.dp)
             }
         )
@@ -1090,30 +1141,125 @@ fun BirthdaysScreen(ctx: AppCtx) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { ChurchChips(ctx) }
             item { ClassChips(ctx) }
+            item {
+                ChipRow {
+                    FsChip("أولاد", effectiveKind == "boys", { kind = "boys" }, glyph = "👦")
+                    if (canSeeServants) FsChip("خدام", effectiveKind == "teachers", { kind = "teachers" }, glyph = "🧑‍🏫")
+                }
+            }
+            item {
+                ChipRow {
+                    FsChip("خلال أسبوعين", month.isBlank() && window == "twoweek", { month = ""; window = "twoweek" })
+                    FsChip("هذا الشهر", month.isBlank() && window == "month", { month = ""; window = "month" })
+                }
+            }
+            item {
+                Text("الشهر", style = MaterialTheme.typography.labelLarge, color = Navy)
+                ChipRow {
+                    FsChip("كل الشهور", month.isBlank(), { month = "" })
+                    BDAY_MONTHS.forEach { m ->
+                        FsChip(bdayMonthName(m), month == m, { month = if (month == m) "" else m })
+                    }
+                }
+            }
+            item {
+                Text("النوع", style = MaterialTheme.typography.labelLarge, color = Navy)
+                ChipRow {
+                    FsChip("الكل", gender.isBlank(), { gender = "" })
+                    FsChip("ولد", gender == "m", { gender = "m" }, glyph = "👦")
+                    FsChip("بنت", gender == "f", { gender = "f" }, glyph = "👧")
+                }
+            }
+            if (canCreateCompetition) {
+                item {
+                    FsButton(
+                        "إنشاء مسابقة (${classBoys.size} ولد)",
+                        onClick = { showCompetition = true },
+                        kind = "soft",
+                        glyph = "🏆",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             when {
                 error != null && data == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 data == null -> item { LoadingBox() }
-                rows.isEmpty() -> item { EmptyBox("مفيش أعياد ميلاد قريبة", "مفيش مناسبات في الفترة القادمة.", "🎂") }
+                rows.isEmpty() -> item {
+                    EmptyBox(
+                        "مفيش أعياد ميلاد",
+                        if (month.isNotBlank()) "مفيش مواليد في شهر ${bdayMonthName(month)}."
+                        else if (window == "month") "مفيش مواليد الشهر ده."
+                        else "مفيش مواليد خلال الفترة دي. جرّب «هذا الشهر» أو اختار شهر.",
+                        "🎂"
+                    )
+                }
                 else -> items(rows) { row ->
-                    val name = row.s("full_name", "big_name", "boy_name", "name").ifBlank { "—" }
+                    val name = row.s("name", "full_name", "big_name", "boy_name").ifBlank { "—" }
+                    val isTeacher = row.s("kind") == "teacher"
+                    val days = row.i("days_until")
+                    val date = row.sOrNull("next_birthday", "birth_date", "date")?.take(10)
+                    val age = row.i("age")
+                    val countdown = when {
+                        days == 0 -> "النهاردة 🎉"
+                        days != null && days > 0 -> "بعد $days يوم"
+                        days != null -> "فات ${kotlin.math.abs(days)} يوم"
+                        else -> null
+                    }
                     ListCard(
-                        title = name,
+                        title = name + if (isTeacher) " · خادم" else "",
                         subtitle = listOfNotNull(
-                            row.sOrNull("birth_date", "date")?.let { "🎂 $it" },
-                            row.sOrNull("age")?.let { "يتم $it سنة" },
-                            row.sOrNull("days_until")?.let { "بعد $it يوم" }
+                            date?.let { "🎂 ${formatDateAr(it)}" },
+                            age?.let { "يكمّل ${it + 1} سنة" },
+                            row.sOrNull("servant_name")?.let { "الخادم: $it" },
+                            row.sOrNull("class_name")
                         ).joinToString(" · "),
-                        meta = row.sOrNull("class_name") ?: row.sOrNull("role_name"),
-                        leading = {
-                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                Avatar(name, 42.dp)
-                            }
+                        meta = listOfNotNull(
+                            row.n("attendance_percent")?.let { "حضور ${formatNumber(it)}%" },
+                            row.n("liturgy_percent")?.let { "قداس ${formatNumber(it)}%" },
+                            countdown
+                        ).joinToString(" · "),
+                        leading = { Avatar(name, 42.dp) },
+                        onClick = row.sOrNull("phone")?.takeIf { it.isNotBlank() }?.let { phone ->
+                            { openExternalUrl(whatsappLink(phone)) }
                         }
                     )
                 }
             }
             item { Spacer(Modifier.height(10.dp)) }
         }
+    }
+
+    if (showCompetition) {
+        val className = ctx.classes.firstOrNull { it.id == ctx.selectedClassId }?.name.orEmpty()
+        FormSheet(
+            title = "إنشاء مسابقة أعياد ميلاد",
+            fields = listOf(
+                FormField("task_name", "اسم المسابقة", "اعياد ميلاد فصل $className لشهر ${bdayMonthName(month)}"),
+                FormField("value", "قيمة الطايو", "50", number = true)
+            ),
+            submitLabel = "إنشاء وتسجيل ${classBoys.size} ولد",
+            onDismiss = { showCompetition = false },
+            onSubmit = { values ->
+                scope.launch {
+                    val valueNumber = values["value"]?.trim()?.toIntOrNull() ?: 50
+                    val body = jsonObjectOf(
+                        "kind" to jStr("birthday"),
+                        "class_id" to jNum(ctx.selectedClassId),
+                        "task_name" to jStr(values["task_name"].orEmpty().trim().ifBlank { "اعياد ميلاد فصل $className" }),
+                        "value" to JsonPrimitive(valueNumber),
+                        "boy_ids" to jsonArrayOf(classBoys.map { jNum(it.s("id")) })
+                    )
+                    val result = apiResult { ctx.api.mutate("POST", "/dashboard/competitions", body) }
+                    if (result.isSuccess) {
+                        showCompetition = false
+                        refresh += 1
+                        val registered = (result.getOrNull() as? JsonObject)?.i("registered") ?: classBoys.size
+                        ctx.say("تمت إضافة المسابقة وتسجيل $registered ولد.")
+                    } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر إنشاء المسابقة.") ?: "")
+                }
+            }
+        )
     }
 }

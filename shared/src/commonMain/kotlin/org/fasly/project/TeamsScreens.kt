@@ -155,6 +155,16 @@ fun GroupsScreen(ctx: AppCtx) {
             subtitle = ctx.selectedClass?.name ?: "توزيع الأولاد على الخدام",
             onBack = if (!ctx.isRoot) ({ ctx.pop() }) else null,
             actions = {
+                RoundGlyph("⬇", onClick = {
+                    scope.launch {
+                        val failure = exportExcelToDevice(
+                            ctx.api, "/groups/export",
+                            mapOf("class_id" to ctx.selectedClassId.orEmpty()),
+                            "follow-up-groups.xlsx"
+                        )
+                        ctx.say(failure ?: "تم تجهيز ملف الإكسل.")
+                    }
+                }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f), size = 34.dp)
                 RoundGlyph("↻", onClick = { refresh += 1 }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f), size = 34.dp)
             }
         )

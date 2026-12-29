@@ -25,6 +25,9 @@ expect fun shareAppFile(): Boolean
 /** Open a link, phone dialer or WhatsApp outside the app. */
 expect fun openExternalUrl(url: String): Boolean
 
+/** Save a downloaded file (Excel sheet) and open the system share/save sheet. */
+expect fun shareBytesFile(filename: String, bytes: ByteArray, mime: String): Boolean
+
 /** Intercepts the system back button (Android); no-op on other platforms. */
 @Composable
 expect fun HandleBack(enabled: Boolean, onBack: () -> Unit)

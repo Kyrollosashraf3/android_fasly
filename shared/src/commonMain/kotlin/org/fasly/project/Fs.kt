@@ -140,6 +140,23 @@ suspend fun ApiClient.mutate(
     return request(method, path, clean, body).data
 }
 
+/** Downloads an Excel sheet through the API and opens the save/share sheet. */
+suspend fun exportExcelToDevice(
+    api: org.fasly.project.api.ApiClient,
+    path: String,
+    query: Map<String, String>,
+    filename: String
+): String? {
+    return try {
+        val bytes = api.downloadBytes(path, query)
+        if (bytes.isEmpty()) return "الملف فاضي."
+        val shown = shareBytesFile(filename, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if (!shown) "تعذر فتح الملف." else null
+    } catch (error: Throwable) {
+        error.fsMessage("تعذر تصدير الملف.")
+    }
+}
+
 /** Turns a backend error into a short Arabic line the user can read. */
 fun Throwable.fsMessage(fallback: String = "حدث خطأ أثناء الاتصال بالخادم."): String {
     if (this is ApiException) {
