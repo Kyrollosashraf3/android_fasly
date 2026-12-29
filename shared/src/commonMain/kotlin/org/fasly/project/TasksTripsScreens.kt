@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -172,6 +174,7 @@ fun TaskDetailScreen(ctx: AppCtx, taskId: String, taskTitle: String) {
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var adding by remember { mutableStateOf(false) }
+    var pendingBoy by remember { mutableStateOf<DirectoryRow?>(null) }
     val (dir, _) = rememberDirectory(ctx)
     val canWrite = ctx.profile?.canWriteRecitations() == true
 
@@ -248,40 +251,85 @@ fun TaskDetailScreen(ctx: AppCtx, taskId: String, taskTitle: String) {
     }
 
     if (adding) {
-        Sheet("تسجيل تسميع", onDismiss = { adding = false }) {
+        var addQuery by remember { mutableStateOf("") }
+        Sheet("تسجيل تسميع", onDismiss = { adding = false; pendingBoy = null }) {
             if (candidates.isEmpty()) {
                 EmptyBox("كل الأولاد مسجلين", "مفيش أولاد متاحين للتسجيل في المسابقة دي.", "👌")
             } else {
-                candidates.take(60).forEach { boy ->
+                SearchField(addQuery, { addQuery = it }, "ابحث باسم الولد...")
+                val filtered = candidates.filter { matchesArabicSearch(it.fullName, addQuery) }
+                if (filtered.isEmpty()) {
+                    EmptyBox("لا توجد نتائج", "جرّب اسم تاني.", "🔍")
+                }
+                filtered.take(60).forEach { boy ->
                     ListCard(
                         title = boy.fullName,
-                        subtitle = boy.className,
-                        onClick = {
-                            scope.launch {
-                                val result = apiResult {
-                                    ctx.api.mutate(
-                                        "POST", "/task-values",
-                                        jsonObjectOf(
-                                            "task_id" to jNum(taskId),
-                                            "boy_assignment_id" to jNum(boy.assignmentId),
-                                            "action_date" to jStr(todayIso()),
-                                            "received" to jBool(true)
-                                        )
-                                    )
-                                }
-                                if (result.isSuccess) {
-                                    adding = false
-                                    refresh += 1
-                                    ctx.say("تم تسجيل ${boy.fullName} واستلم الطايو.")
-                                } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر التسجيل.") ?: "")
-                            }
-                        },
+                        subtitle = boy.className.ifBlank { null },
+                        onClick = { pendingBoy = boy },
                         leading = { Avatar(boy.fullName, 36.dp) },
-                        trailing = { RoundGlyph("＋", onClick = {}, size = 30.dp, tint = NavyDark, bg = Gold) }
+                        trailing = { RoundGlyph("＋", onClick = { pendingBoy = boy }, size = 30.dp, tint = NavyDark, bg = Gold) }
                     )
                 }
+
             }
         }
+    }
+
+    pendingBoy?.let { boy ->
+        AlertDialog(
+            onDismissRequest = { pendingBoy = null },
+            title = { Text("استلم الطايو؟", color = Navy) },
+            text = { Text("هل استلم ${boy.fullName} الطايو؟", color = Info) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBoy = null
+                    scope.launch {
+                        val result = apiResult {
+                            ctx.api.mutate(
+                                "POST", "/task-values",
+                                jsonObjectOf(
+                                    "task_id" to jNum(taskId),
+                                    "boy_assignment_id" to jNum(boy.assignmentId),
+                                    "action_date" to jStr(todayIso()),
+                                    "received" to jBool(true)
+                                )
+                            )
+                        }
+                        if (result.isSuccess) {
+                            adding = false
+                            refresh += 1
+                            ctx.say("تم تسجيل ${boy.fullName} واستلم الطايو.")
+                        } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر التسجيل.") ?: "")
+                    }
+                }) { Text("استلم", color = Success, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { pendingBoy = null }) { Text("إلغاء", color = Info) }
+                    TextButton(onClick = {
+                        pendingBoy = null
+                        scope.launch {
+                            val result = apiResult {
+                                ctx.api.mutate(
+                                    "POST", "/task-values",
+                                    jsonObjectOf(
+                                        "task_id" to jNum(taskId),
+                                        "boy_assignment_id" to jNum(boy.assignmentId),
+                                        "action_date" to jStr(todayIso()),
+                                        "received" to jBool(false)
+                                    )
+                                )
+                            }
+                            if (result.isSuccess) {
+                                adding = false
+                                refresh += 1
+                                ctx.say("تم تسجيل ${boy.fullName} ولم يستلم الطايو.")
+                            } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر التسجيل.") ?: "")
+                        }
+                    }) { Text("لم يستلم", color = Danger, fontWeight = FontWeight.Bold) }
+                }
+            }
+        )
     }
 }
 
