@@ -248,11 +248,13 @@ private fun AccountProfile.isStaffWork(): Boolean =
 fun AccountProfile.canWriteDirectory(): Boolean = isManager()
 
 /**
- * A person photo may be deleted by whoever uploaded it, or by any amin
- * (class amin, stage amin, abona, super admin) — same rule as the backend.
+ * A person photo may be deleted by whoever uploaded it, or by the class
+ * servant, amin, abona or super admin — same rule as the backend.
  */
 fun AccountProfile.canDeletePersonImage(uploaderId: String?): Boolean =
-    canWriteDirectory() || (uploaderId != null && id != null && uploaderId == id)
+    canWriteDirectory() ||
+        canWriteBoys() ||
+        (uploaderId != null && id != null && uploaderId == id)
 fun AccountProfile.canWriteBoys(): Boolean =
     roleKey.isNotEmpty() && roleKey != "user" && isStaffWork()
 fun AccountProfile.canManageClasses(): Boolean = roleKey in CLASS_KEEPER_KEYS

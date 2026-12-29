@@ -90,6 +90,8 @@ fun PersonImagesSection(
     var notice by remember(personId) { mutableStateOf<String?>(null) }
     var note by remember(personId) { mutableStateOf("") }
     var pendingDelete by remember(personId) { mutableStateOf<PersonImage?>(null) }
+    var editingImage by remember(personId) { mutableStateOf<PersonImage?>(null) }
+    var editNote by remember(personId) { mutableStateOf("") }
     var revision by remember(personId) { mutableStateOf(0) }
 
     suspend fun reload() {
@@ -152,6 +154,30 @@ fun PersonImagesSection(
         }
     }
 
+    fun saveImageNote(image: PersonImage) {
+        scope.launch {
+            busy = true
+            error = null
+            notice = null
+            try {
+                api.mutate(
+                    "PATCH",
+                    "/images/${image.id}",
+                    jsonObjectOf("note" to jStrOpt(editNote.trim().ifBlank { null }))
+                )
+                notice = "تم تعديل ملاحظة الصورة."
+                editingImage = null
+                revision += 1
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "تعذر تعديل الملاحظة."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun deleteImage(image: PersonImage) {
         scope.launch {
             busy = true
@@ -174,7 +200,7 @@ fun PersonImagesSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
-            "ارفع صورة أو أكثر لنفس الشخص. صاحب الصورة أو أمين الفصل يقدر يحذفها.",
+            "ارفع صورة أو أكثر لنفس الشخص. الخادم أو الأمين أو صاحب الصورة يقدر يعدّل الملاحظة أو يحذف الصورة.",
             style = MaterialTheme.typography.bodySmall,
             color = Info
         )
@@ -231,18 +257,58 @@ fun PersonImagesSection(
                         if (meta.isNotBlank()) {
                             Text(meta, style = MaterialTheme.typography.bodySmall, color = Info)
                         }
-                        if (profile != null && profile.canDeletePersonImage(image.uploaderId)) {
+                        if (profile != null) {
                             Spacer(Modifier.height(6.dp))
-                            OutlinedButton(
-                                onClick = { pendingDelete = image },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("حذف الصورة", color = Danger) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { editingImage = image; editNote = image.note },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("تعديل الملاحظة", color = Navy) }
+                                if (profile.canDeletePersonImage(image.uploaderId)) {
+                                    OutlinedButton(
+                                        onClick = { pendingDelete = image },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("حذف الصورة", color = Danger) }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    editingImage?.let { image ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) editingImage = null },
+            title = { Text("تعديل ملاحظة الصورة") },
+            text = {
+                OutlinedTextField(
+                    value = editNote,
+                    onValueChange = { editNote = it },
+                    label = { Text("ملاحظة الصورة") },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { saveImageNote(image) },
+                    enabled = !busy
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { if (!busy) editingImage = null },
+                    enabled = !busy
+                ) { Text("إلغاء") }
+            }
+        )
     }
 
     pendingDelete?.let { image ->
