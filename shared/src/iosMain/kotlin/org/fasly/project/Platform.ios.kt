@@ -24,7 +24,8 @@ import platform.Foundation.NSLocale
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
-import platform.UIKit.UIDevice
+import platform.UIKit.UIApplication
+import platform.UIKit.UIActivityViewController
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
@@ -111,6 +112,16 @@ private fun dateFormatter(pattern: String): NSDateFormatter = NSDateFormatter().
 actual fun todayIso(): String = dateFormatter("yyyy-MM-dd").stringFromDate(NSDate())
 
 actual fun clockNow(): String = dateFormatter("HH:mm").stringFromDate(NSDate())
+
+actual fun shareAppFile(): Boolean {
+    val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return false
+    val controller = UIActivityViewController(
+        activityItems = listOf("حمّل تطبيق فصلي لمتابعة الخدمة."),
+        applicationActivities = null
+    )
+    root.presentViewController(controller, animated = true, completion = null)
+    return true
+}
 
 actual fun lastFridayIso(): String {
     val calendar = NSCalendar.currentCalendar

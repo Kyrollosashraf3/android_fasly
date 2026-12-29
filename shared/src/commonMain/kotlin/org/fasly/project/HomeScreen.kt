@@ -2,15 +2,22 @@ package org.fasly.project
 
 import kotlinx.coroutines.launch
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,13 +37,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,24 +158,310 @@ fun menuSections(ctx: AppCtx): List<Pair<String, List<MenuEntry>>> {
     return sections
 }
 
-/** Two-column poster grid. */
+/* ====================================================== home tiles grid */
+
+private val HomeTileGradient = listOf(Color(0xFF1D3266), Color(0xFF3E6BC4))
+
+/** Fixed-size square button: navy gradient, white title, glyph alone. */
+@Composable
+fun HomeTile(entry: MenuEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.95f else 1f,
+        spring(stiffness = 600f, dampingRatio = 0.7f),
+        label = "tilePress"
+    )
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .aspectRatio(1f)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(Brush.linearGradient(HomeTileGradient))
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(entry.glyph, fontSize = 26.sp, color = Color.White)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            entry.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Three-column square grid of home buttons. */
 @Composable
 fun PosterGrid(entries: List<MenuEntry>, onOpen: (MenuEntry) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        entries.chunked(2).forEach { rowItems ->
+        entries.chunked(3).forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 rowItems.forEach { entry ->
-                    PosterCard(
-                        title = entry.title,
-                        subtitle = entry.desc,
-                        glyph = entry.glyph,
-                        colors = entry.colors,
-                        onClick = { onOpen(entry) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    HomeTile(entry, onClick = { onOpen(entry) }, modifier = Modifier.weight(1f))
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+/* ================================================== performance widgets */
+
+private val AR_SHORT_MONTHS = listOf(
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+)
+
+private fun shortDate(iso: String?): String {
+    val text = iso?.takeIf { it.length >= 10 } ?: return "—"
+    val parts = text.substring(0, 10).split("-")
+    val month = parts.getOrNull(1)?.toIntOrNull()?.minus(1)?.let { AR_SHORT_MONTHS.getOrNull(it) } ?: return text
+    val day = parts.getOrNull(2)?.toIntOrNull() ?: return text
+    return "$day ${month.take(6)}"
+}
+
+private fun rangeText(from: String?, to: String = todayIso()): String =
+    "${shortDate(from)} — ${shortDate(to)}"
+
+private fun percentText(value: Double?): String =
+    if (value == null) "—" else "${formatNumber(value)}%"
+
+private fun boysWord(count: Int): String = if (count == 1) "ولد" else "أولاد"
+
+private fun fridaysText(count: Int): String = when (count) {
+    1 -> "جمعة واحدة"
+    2 -> "جمعتين"
+    else -> "$count جمع"
+}
+
+private fun scopeWordFor(kind: String, isSuperAdmin: Boolean): String = when (kind) {
+    "group" -> "مجموعتك"
+    "class" -> "فصلك"
+    "all" -> if (isSuperAdmin) "كل الفصول" else "فصولك"
+    else -> ""
+}
+
+private fun coverageWordFor(kind: String, isSuperAdmin: Boolean): String = when (kind) {
+    "group" -> "تغطية مجموعة الافتقاد"
+    "class" -> "تغطية افتقاد الفصل"
+    "all" -> if (isSuperAdmin) "تغطية الافتقاد لكل الفصول" else "تغطية الافتقاد لفصولك"
+    else -> "تغطية الافتقاد"
+}
+
+@Composable
+private fun PerfProgress(value: Double, modifier: Modifier = Modifier) {
+    val fraction = (value / 100.0).coerceIn(0.0, 1.0).toFloat()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(50))
+            .background(NavyLine)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(Gold)
+        )
+    }
+}
+
+@Composable
+private fun PerfTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    sub: String? = null,
+    accent: Color = Primary,
+    progress: Double? = null
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(accent.copy(alpha = 0.08f))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(value, style = MaterialTheme.typography.titleLarge, color = Navy, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Info, maxLines = 2)
+        if (progress != null) {
+            Spacer(Modifier.height(4.dp))
+            PerfProgress(progress)
+        }
+        if (!sub.isNullOrBlank()) {
+            Text(
+                sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = Info.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PerfRateRow(label: String, value: Double?, sub: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Navy, modifier = Modifier.weight(1f))
+            Text(percentText(value), style = MaterialTheme.typography.titleSmall, color = Navy)
+        }
+        PerfProgress(value ?: 0.0)
+        Text(sub, style = MaterialTheme.typography.labelSmall, color = Info)
+    }
+}
+
+@Composable
+private fun PerfSectionHead(title: String, scopeWord: String? = null, range: String? = null) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Navy, modifier = Modifier.weight(1f))
+            if (!scopeWord.isNullOrBlank()) FsBadge(scopeWord, color = Primary, bg = PrimarySoft)
+        }
+        if (!range.isNullOrBlank()) Text(range, style = MaterialTheme.typography.labelSmall, color = Info)
+    }
+}
+
+/** The same two views as the web HomeDashboard: servant sheet vs amin card. */
+@Composable
+private fun HomePerformanceContent(
+    scope: JsonObject,
+    week: JsonObject?,
+    season: JsonObject?,
+    isSuperAdmin: Boolean
+) {
+    val kind = scope.s("kind")
+    val scopeWord = scopeWordFor(kind, isSuperAdmin)
+    val coverageWord = coverageWordFor(kind, isSuperAdmin)
+    val ownSheet = !scope.sOrNull("teacher_id").isNullOrBlank()
+    val boys = scope.i("boys")
+    val w = week ?: JsonObject(emptyMap())
+    val s = season ?: JsonObject(emptyMap())
+
+    if (ownSheet) {
+        /* Servant view: his own Friday sheet. */
+        PerfSectionHead("آخر أسبوع", scopeWord, rangeText(scope.sOrNull("week_from")))
+        PerfTile(
+            label = coverageWord,
+            value = percentText(w.n("follow")),
+            sub = if (boys > 0) "${w.i("followed_boys")} من $boys ${boysWord(boys)} اتافتقدوا الأسبوع ده" else "لا يوجد أولاد",
+            accent = Primary,
+            progress = w.n("follow") ?: 0.0,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfTile("عدد افتقادات مسجلة", formatNumber(w.n("follow_ups")), Modifier.weight(1f), accent = Teal)
+            PerfTile("أولاد تم افتقادهم", formatNumber(w.n("followed_boys")), Modifier.weight(1f), accent = Success)
+            PerfTile("أولاد لم يتم افتقادهم", formatNumber(w.n("pending_boys")), Modifier.weight(1f), accent = Orange)
+        }
+
+        PerfSectionHead("من بداية السنة", scopeWord, rangeText(scope.sOrNull("season_from")))
+        val checks = s.i("checks")
+        val tickSub: (Int) -> String = { n ->
+            if (checks > 0) "$n من ${fridaysText(checks)}" else "مفيش متابعات مسجلة"
+        }
+        PerfRateRow("نسبة الحضور", s.n("attendance"), tickSub(s.i("present")))
+        PerfRateRow("نسبة حضور القداس", s.n("liturgy"), tickSub(s.i("liturgy_present")))
+        PerfRateRow("نسبة التحضير", s.n("prepare"), tickSub(s.i("prepare_present")))
+        PerfRateRow("نسبة اجتماع الخدام", s.n("teachers_meeting"), tickSub(s.i("meeting_present")))
+        PerfRateRow("نسبة الافتقاد", s.n("follow"), tickSub(s.i("follow_present")))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(PrimarySoft)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("عدد تسجيلات الافتقاد", style = MaterialTheme.typography.labelLarge, color = Navy, modifier = Modifier.weight(1f))
+            Text(formatNumber(s.n("follow_ups")), style = MaterialTheme.typography.titleMedium, color = Navy)
+        }
+    } else {
+        /* Amin / general amin view: the boys performance card. */
+        PerfSectionHead("أداء الأولاد (من بداية السنة)", scopeWord, rangeText(scope.sOrNull("season_from")))
+        val seasonBoys = s.n("boys") ?: boys.toDouble()
+        val absent = (seasonBoys - (s.n("avg_present") ?: 0.0)).coerceAtLeast(0.0)
+        PerfTile(
+            label = "نسبة حضور الأولاد",
+            value = percentText(s.n("attendance")),
+            sub = "متوسط ${formatNumber(s.n("avg_present"))} من ${formatNumber(seasonBoys)} ولد • غائب ${formatNumber(absent)}",
+            accent = Primary,
+            progress = s.n("attendance") ?: 0.0,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfTile(
+                label = "حضور القداس",
+                value = percentText(s.n("liturgy")),
+                sub = "متوسط ${formatNumber(s.n("avg_liturgy"))} من ${formatNumber(seasonBoys)} ولد",
+                accent = Teal,
+                modifier = Modifier.weight(1f)
+            )
+            PerfTile("أولاد $scopeWord", formatNumber(seasonBoys), Modifier.weight(1f), accent = Purple)
+            PerfTile("جمع مسجلة", formatNumber(s.n("sessions")), Modifier.weight(1f), accent = Orange)
+        }
+
+        PerfSectionHead("أداء الافتقاد", scopeWord)
+        PerfTile(
+            label = "نسبة تغطية الافتقاد",
+            value = percentText(s.n("follow")),
+            sub = "${formatNumber(s.n("followed_boys"))} من ${formatNumber(seasonBoys)} ولد تم افتقادهم",
+            accent = Pink,
+            progress = s.n("follow") ?: 0.0,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfTile(
+                label = "عدد افتقادات مسجلة",
+                value = formatNumber(s.n("follow_ups")),
+                sub = "من بداية السنة الكنسية",
+                accent = Teal,
+                modifier = Modifier.weight(1f)
+            )
+            PerfTile(
+                label = "أولاد تم افتقادهم",
+                value = formatNumber(s.n("followed_boys")),
+                sub = "على الأقل مرة واحدة",
+                accent = Success,
+                modifier = Modifier.weight(1f)
+            )
+            PerfTile(
+                label = "أولاد لم يتم افتقادهم",
+                value = formatNumber(s.n("pending_boys")),
+                sub = if (s.i("pending_boys") > 0) "بحاجة إلى افتقاد" else "تم افتقاد الكل",
+                accent = Orange,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        PerfSectionHead("الافتقاد آخر أسبوع", scopeWord, rangeText(scope.sOrNull("week_from")))
+        PerfTile(
+            label = coverageWord,
+            value = percentText(w.n("follow")),
+            sub = if (boys > 0) "${w.i("followed_boys")} من $boys ${boysWord(boys)} اتافتقدوا الأسبوع ده" else "لا يوجد أولاد",
+            accent = Primary,
+            progress = w.n("follow") ?: 0.0,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfTile("عدد افتقادات مسجلة", formatNumber(w.n("follow_ups")), Modifier.weight(1f), accent = Teal)
+            PerfTile("أولاد تم افتقادهم", formatNumber(w.n("followed_boys")), Modifier.weight(1f), accent = Success)
+            PerfTile("أولاد لم يتم افتقادهم", formatNumber(w.n("pending_boys")), Modifier.weight(1f), accent = Orange)
         }
     }
 }
@@ -178,9 +475,20 @@ fun HomeScreen(ctx: AppCtx) {
     var perfError by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var tick by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(tick, ctx.selectedClassId, profile?.roleKey) {
-        if (profile == null) return@LaunchedEffect
+    val roleKey = profile?.roleKey.orEmpty()
+    val isSuperAdmin = roleKey == "super_admin"
+    // Same as the web home: only staff outside the focused roles read the dashboard.
+    val showPerf = profile != null && roleKey != "user" &&
+        roleKey != "assistant" && roleKey != "inventory_assistant"
+
+    LaunchedEffect(tick, ctx.selectedClassId, roleKey) {
+        if (!showPerf) {
+            loading = false
+            perf = null
+            return@LaunchedEffect
+        }
         loading = true
         val result = apiResult { ctx.api.objOf("/dashboard/my-performance") }
         perf = result.getOrNull()
@@ -189,9 +497,8 @@ fun HomeScreen(ctx: AppCtx) {
     }
 
     val sections = menuSections(ctx)
-    val scope = perf?.o("scope")
-    val season = perf?.o("season")
-    val week = perf?.o("week")
+    val perfScope = perf?.o("scope")
+    val perfScopeWord = perfScope?.let { scopeWordFor(it.s("kind"), isSuperAdmin) }?.takeIf { it.isNotBlank() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -233,7 +540,7 @@ fun HomeScreen(ctx: AppCtx) {
                                 FsBadge(ctx.roleLabel(), color = NavyDark, bg = Gold)
                                 ctx.selectedClass?.let { klass ->
                                     FsBadge(
-                                        klass.name + (klass.academicYear?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                        klass.name,
                                         color = Color.White,
                                         bg = Color.White.copy(alpha = 0.16f)
                                     )
@@ -251,7 +558,7 @@ fun HomeScreen(ctx: AppCtx) {
                         )
                     }
                     if (ctx.classes.size > 1) {
-                        // white-on-navy class chips
+                        // white-on-navy class chips (name only)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                                 .horizontalScroll(rememberScrollState()),
@@ -283,54 +590,28 @@ fun HomeScreen(ctx: AppCtx) {
         item {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Weekly performance card
-                FsCard(padding = 16.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("أداء الخدمة", style = MaterialTheme.typography.titleMedium, color = Navy)
-                            Text(
-                                scope?.sOrNull("kind")?.let {
-                                    when (it) {
-                                        "class" -> "نطاقك: الفصل"
-                                        "stage" -> "نطاقك: المرحلة"
-                                        "church" -> "نطاقك: الكنيسة"
-                                        else -> "أسبوعك وحصيلة السنة"
-                                    }
-                                } ?: "أسبوعك وحصيلة السنة",
-                                style = MaterialTheme.typography.bodySmall, color = Info
-                            )
-                        }
-                        RoundGlyph("↻", onClick = { tick += 1 }, size = 34.dp)
-                    }
-                    when {
-                        loading && perf == null -> LoadingBox(Modifier.padding(8.dp), "جاري تحميل الأداء...")
-                        perfError != null && perf == null -> ErrorBox(perfError ?: "", onRetry = { tick += 1 })
-                        season != null -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile(
-                                    "حضور الأولاد", "${formatNumber(season.n("attendance"))}%", "📅", Primary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatTile(
-                                    "حضور القداس", "${formatNumber(season.n("liturgy"))}%", "⛪", Teal,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile(
-                                    "تغطية الافتقاد", "${formatNumber(season.n("follow"))}%", "💙", Purple,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatTile(
-                                    "جمع مسجلة", formatNumber(season.i("sessions")), "🗂️", Orange,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            week?.let { w ->
+                if (showPerf) {
+                    FsCard(padding = 16.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("أداء الخدمة", style = MaterialTheme.typography.titleMedium, color = Navy)
                                 Text(
-                                    "آخر أسبوع: حضور ${formatNumber(w.n("attendance") ?: w.n("present"))}% · افتقاد ${formatNumber(w.n("follow"))}%",
-                                    style = MaterialTheme.typography.labelMedium, color = Info
+                                    perfScopeWord ?: "أسبوعك وحصيلة السنة",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Info
                                 )
                             }
+                            RoundGlyph("↻", onClick = { tick += 1 }, size = 34.dp)
+                        }
+                        when {
+                            loading && perf == null -> LoadingBox(Modifier.padding(8.dp), "جاري تحميل الأداء...")
+                            perfError != null && perf == null -> ErrorBox(perfError ?: "", onRetry = { tick += 1 })
+                            perf != null && perfScope != null -> HomePerformanceContent(
+                                scope = perfScope,
+                                week = perf?.o("week"),
+                                season = perf?.o("season"),
+                                isSuperAdmin = isSuperAdmin
+                            )
                         }
                     }
                 }
@@ -349,9 +630,27 @@ fun HomeScreen(ctx: AppCtx) {
                     PosterGrid(quick) { entry -> ctx.push(entry.dest) }
                 }
 
-                // All sections
-                sections.forEach { (label, entries) ->
-                    SectionHeader(label, action = "الكل", onAction = { ctx.resetTo(Dest.More) })
+                // Search inside the home buttons
+                SearchField(query, { query = it }, "ابحث عن زرار...")
+
+                // All sections (shortcut buttons are not repeated here)
+                val quickDests = quick.map { it.dest }.toSet()
+                val q = query.trim().lowercase()
+                val visible = sections.mapNotNull { (label, entries) ->
+                    val filtered = entries.filter { entry ->
+                        entry.dest !in quickDests && (
+                            q.isBlank() ||
+                                entry.title.lowercase().contains(q) ||
+                                entry.keywords.contains(q)
+                            )
+                    }
+                    if (filtered.isEmpty()) null else label to filtered
+                }
+                if (visible.isEmpty() && q.isNotBlank()) {
+                    EmptyBox("لا توجد نتائج", "جرّب كلمة بحث تانية.")
+                }
+                visible.forEach { (label, entries) ->
+                    SectionHeader(label)
                     PosterGrid(entries) { entry -> ctx.push(entry.dest) }
                 }
 
@@ -371,21 +670,14 @@ fun HomeScreen(ctx: AppCtx) {
 
 @Composable
 fun MoreScreen(ctx: AppCtx) {
-    var query by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
     val profile = ctx.profile
-    val q = query.trim().lowercase()
-
-    val sections = menuSections(ctx).map { (label, entries) ->
-        label to entries.filter {
-            q.isBlank() || it.title.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.keywords.contains(q)
-        }
-    }.filter { it.second.isNotEmpty() }
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
-            title = "القائمة",
-            subtitle = profile?.displayName?.takeIf { it.isNotBlank() } ?: "كل أقسام فصلي",
+            title = "المزيد",
+            subtitle = profile?.displayName?.takeIf { it.isNotBlank() } ?: "الحساب والإعدادات",
             actions = {
                 RoundGlyph("⚙", onClick = { showSettings = true }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f))
             }
@@ -396,26 +688,58 @@ fun MoreScreen(ctx: AppCtx) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SearchField(query, { query = it }, "ابحث عن قسم...")
-            }
-            item {
-                ClassChips(ctx, allowAll = false)
-            }
-            if (sections.isEmpty()) {
-                item { EmptyBox("لا توجد نتائج", "جرّب كلمة بحث تانية.") }
-            }
-            sections.forEach { (label, entries) ->
-                item { SectionHeader(label) }
-                item { PosterGrid(entries) { entry -> ctx.push(entry.dest) } }
-            }
-            item {
                 FsCard(onClick = { showSettings = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(profile?.displayName ?: "؟", 42.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(profile?.displayName?.takeIf { it.isNotBlank() } ?: "حسابي", style = MaterialTheme.typography.titleSmall, color = Navy)
-                            Text("${ctx.roleLabel()} · الإعدادات والحساب", style = MaterialTheme.typography.bodySmall, color = Info)
+                            Text(
+                                profile?.displayName?.takeIf { it.isNotBlank() } ?: "حسابي",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Navy
+                            )
+                            Text(
+                                "${ctx.roleLabel()} · الحساب والإعدادات",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Info
+                            )
+                        }
+                        Text("‹", style = MaterialTheme.typography.headlineSmall, color = Gold)
+                    }
+                }
+            }
+            item {
+                FsCard(onClick = { showPassword = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🔒", fontSize = 22.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("تغيير كلمة المرور", style = MaterialTheme.typography.titleSmall, color = Navy)
+                            Text(
+                                "كلمة مرور جديدة (8 حروف على الأقل)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Info
+                            )
+                        }
+                        Text("‹", style = MaterialTheme.typography.headlineSmall, color = Gold)
+                    }
+                }
+            }
+            item {
+                FsCard(onClick = {
+                    val shared = shareAppFile()
+                    if (!shared) ctx.say("تعذر مشاركة التطبيق.")
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("📤", fontSize = 22.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("مشاركة التطبيق", style = MaterialTheme.typography.titleSmall, color = Navy)
+                            Text(
+                                "ابعت التطبيق لحد على واتساب",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Info
+                            )
                         }
                         Text("‹", style = MaterialTheme.typography.headlineSmall, color = Gold)
                     }
@@ -442,6 +766,77 @@ fun MoreScreen(ctx: AppCtx) {
 
     if (showSettings) {
         SettingsSheet(ctx, onDismiss = { showSettings = false })
+    }
+    if (showPassword) {
+        PasswordSheet(ctx, onDismiss = { showPassword = false })
+    }
+}
+
+@Composable
+private fun PasswordSheet(ctx: AppCtx, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val profile = ctx.profile
+
+    Sheet("تغيير كلمة المرور", onDismiss = onDismiss) {
+        if (error != null) {
+            Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = Danger)
+        }
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; error = null },
+            label = { Text("كلمة المرور الجديدة") },
+            supportingText = { Text("8 حروف على الأقل") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = confirm,
+            onValueChange = { confirm = it; error = null },
+            label = { Text("تأكيد كلمة المرور") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        FsButton(
+            if (busy) "جارٍ الحفظ..." else "تحديث كلمة المرور",
+            enabled = !busy,
+            onClick = {
+                val id = profile?.id
+                when {
+                    password.length < 8 -> error = "كلمة المرور 8 حروف على الأقل."
+                    password != confirm -> error = "كلمتا المرور غير متطابقتين."
+                    id.isNullOrBlank() -> error = "معرّف الحساب غير متاح."
+                    else -> {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val result = apiResult {
+                                ctx.api.mutate(
+                                    "PATCH",
+                                    "/auth/users/$id",
+                                    jsonObjectOf("password" to jStr(password))
+                                )
+                            }
+                            busy = false
+                            result.onSuccess {
+                                ctx.say("تم تحديث كلمة المرور.")
+                                onDismiss()
+                            }.onFailure {
+                                error = it.fsMessage("تعذر تحديث كلمة المرور.")
+                            }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

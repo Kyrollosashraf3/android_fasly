@@ -191,9 +191,6 @@ internal fun ClassSelector(
                     )
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(option.name, style = MaterialTheme.typography.titleSmall, color = Navy)
-                        option.academicYear?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = Info)
-                        }
                     }
                 }
             }

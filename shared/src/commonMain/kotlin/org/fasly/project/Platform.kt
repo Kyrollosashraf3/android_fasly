@@ -19,6 +19,9 @@ expect fun todayIso(): String
 expect fun lastFridayIso(): String
 expect fun clockNow(): String
 
+/** Share the app itself through WhatsApp (APK on Android, text on iOS). */
+expect fun shareAppFile(): Boolean
+
 /** Local draft backup for unsaved sheets (key -> JSON text, null removes it). */
 expect fun readDraftValue(key: String): String?
 expect fun writeDraftValue(key: String, value: String?)

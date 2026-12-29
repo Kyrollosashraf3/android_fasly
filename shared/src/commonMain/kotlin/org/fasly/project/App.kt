@@ -534,8 +534,7 @@ fun ClassChips(ctx: AppCtx, modifier: Modifier = Modifier, allowAll: Boolean = f
             FsChip("كل الفصول", ctx.selectedClassId == null, { ctx.selectedClassId = null })
         }
         ctx.classes.forEach { option ->
-            val label = option.academicYear?.takeIf { it.isNotBlank() }?.let { "${option.name} · $it" } ?: option.name
-            FsChip(label, ctx.selectedClassId == option.id, { ctx.selectedClassId = option.id })
+            FsChip(option.name, ctx.selectedClassId == option.id, { ctx.selectedClassId = option.id })
         }
     }
     ctx.classError?.let { MessageBanner(it, Danger) }

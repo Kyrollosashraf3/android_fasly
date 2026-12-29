@@ -1,7 +1,10 @@
 package org.fasly.project
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.ktor.client.HttpClient
@@ -63,6 +66,42 @@ private fun isoFormat() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 actual fun todayIso(): String = isoFormat().format(Date())
 
 actual fun clockNow(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+actual fun shareAppFile(): Boolean {
+    val context = AppContextHolder.context ?: return false
+    return try {
+        val source = java.io.File(context.applicationInfo.sourceDir)
+        val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+        val target = java.io.File(dir, "Fasly.apk")
+        source.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, "حمّل تطبيق فصلي لمتابعة الخدمة.")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val targets = listOf("com.whatsapp", "com.whatsapp.w4b")
+        val sent = targets.any { pkg ->
+            try {
+                val direct = Intent(send).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(direct)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (!sent) {
+            val chooser = Intent.createChooser(send, "مشاركة التطبيق").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
 
 actual fun lastFridayIso(): String {
     val calendar = Calendar.getInstance()
