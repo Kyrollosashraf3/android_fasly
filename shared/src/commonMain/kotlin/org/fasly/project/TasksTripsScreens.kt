@@ -1,6 +1,9 @@
 package org.fasly.project
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +14,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,10 +33,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.fasly.project.auth.canManageTasks
 import org.fasly.project.auth.canManageTrips
 import org.fasly.project.auth.canWriteRecitations
@@ -270,10 +287,27 @@ fun TaskDetailScreen(ctx: AppCtx, taskId: String, taskTitle: String) {
 
 /* ================================================================ trips */
 
+private fun JsonObject.tripClassIds(): List<String> =
+    (this["class_ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
+
+private fun tripTypeLabel(target: String?): String =
+    if (target == "teacher") "رحلة خدام" else "رحلة أولاد"
+
+private fun summaryRowName(row: JsonObject): String =
+    row.s("boy_name", "teacher_name", "full_name", "fullName").ifBlank { "مشترك" }
+
+private fun summaryRowId(row: JsonObject): String =
+    row.s("boy_id", "assignment_id", "teacher_id")
+
+private fun subscriptionPersonId(row: JsonObject): String =
+    row.s("boy_assignment_id", "boy_id", "teacher_assignment_id")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripsScreen(ctx: AppCtx) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
+    var status by remember { mutableStateOf("active") }
     var rows by remember { mutableStateOf<List<JsonObject>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -282,24 +316,29 @@ fun TripsScreen(ctx: AppCtx) {
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
     val canManage = ctx.profile?.canManageTrips() == true || ctx.profile?.roleKey == "super_admin"
     val kind = if (tab == 0) "boys" else "servants"
+    val wantedType = if (tab == 0) "boy" else "teacher"
 
-    LaunchedEffect(refresh, tab, ctx.selectedClassId) {
+    LaunchedEffect(refresh, tab, status, ctx.selectedClassId, ctx.churchId) {
         val result = apiResult {
             ctx.api.listOf(
                 "/trips",
                 mapOf(
-                    "class_id" to ctx.selectedClassId.orEmpty(),
-                    "target_type" to if (tab == 0) "boy" else "teacher"
+                    "class_id" to if (tab == 0) ctx.selectedClassId.orEmpty() else "",
+                    "target_type" to wantedType,
+                    "status" to status
                 )
             )
         }
-        result.onSuccess { rows = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل الرحلات.") }
+        result.onSuccess { list ->
+            rows = list.filter { (it.sOrNull("target_type") ?: "boy") == wantedType }
+            error = null
+        }.onFailure { error = it.fsMessage("تعذر تحميل الرحلات.") }
     }
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
             title = "رحلتي",
-            subtitle = "رحلات الأولاد والخدام",
+            subtitle = if (status == "inactive") "الرحلات القديمة" else "رحلات الأولاد والخدام",
             onBack = if (!ctx.isRoot) ({ ctx.pop() }) else null,
             actions = {
                 RoundGlyph("↻", onClick = { refresh += 1 }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f), size = 34.dp)
@@ -315,20 +354,38 @@ fun TripsScreen(ctx: AppCtx) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (tab == 0) item { ClassChips(ctx) }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FsChip("الرحلات النشطة", status == "active", { status = "active"; rows = null }, glyph = "🟢")
+                    FsChip("الرحلات القديمة", status == "inactive", { status = "inactive"; rows = null }, glyph = "🕘")
+                }
+            }
             when {
                 error != null && rows == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 rows == null -> item { LoadingBox() }
-                rows!!.isEmpty() -> item { EmptyBox("مفيش رحلات", "لسه مفيش رحلات مسجلة.", "🚌") }
+                rows!!.isEmpty() -> item {
+                    EmptyBox(
+                        if (status == "inactive") "مفيش رحلات قديمة" else "مفيش رحلات",
+                        if (status == "inactive") "مفيش رحلات متوقفة." else "لسه مفيش رحلات مسجلة.",
+                        "🚌"
+                    )
+                }
                 else -> items(rows!!, key = { it.s("id") }) { row ->
                     val index = rows!!.indexOf(row)
+                    val typeName = row.sOrNull("target_type") ?: wantedType
+                    val classesText = if (typeName == "boy") {
+                        val names = row.tripClassIds().mapNotNull { id -> ctx.classes.firstOrNull { it.id == id }?.name }
+                        if (names.isNotEmpty()) "📚 ${names.joinToString("، ")}" else null
+                    } else "🏛 كل فصول الكنيسة"
                     PosterCard(
                         title = row.s("trip_name", "name").ifBlank { "رحلة" },
                         subtitle = listOfNotNull(
-                            row.sOrNull("trip_date", "date")?.let { "📅 $it" },
-                            row.sOrNull("cost", "price")?.let { "💰 $it" },
-                            row.sOrNull("location", "place")
+                            tripTypeLabel(typeName),
+                            row.sOrNull("created_at", "trip_date", "date")?.take(10)?.let { formatDateAr(it) }?.let { "📅 $it" },
+                            row.sOrNull("cost", "price")?.let { "💰 $it جنيه" },
+                            classesText
                         ).joinToString(" · ").ifBlank { "اضغط لعرض الاشتراكات" },
-                        glyph = "🚌",
+                        glyph = if (typeName == "teacher") "🧑‍🏫" else "🚌",
                         colors = PosterGradients[kotlin.math.abs(index + 3) % PosterGradients.size],
                         onClick = { ctx.push(Dest.TripDetail(row.s("id"), row.s("trip_name", "name"), kind)) },
                         trailing = if (canManage) {
@@ -342,42 +399,17 @@ fun TripsScreen(ctx: AppCtx) {
                     )
                 }
             }
+            item { Spacer(Modifier.height(10.dp)) }
         }
     }
 
     if (showForm) {
-        val current = editing
-        FormSheet(
-            title = if (current == null) "رحلة جديدة" else "تعديل الرحلة",
-            fields = listOf(
-                FormField("trip_name", "اسم الرحلة", current?.s("trip_name", "name").orEmpty()),
-                FormField("trip_date", "التاريخ (YYYY-MM-DD)", current?.sOrNull("trip_date", "date").orEmpty()),
-                FormField("cost", "التكلفة", current?.sOrNull("cost", "price").orEmpty(), number = true),
-                FormField("location", "المكان", current?.sOrNull("location", "place").orEmpty()),
-                FormField(
-                    "class_id", "الفصل", current?.sOrNull("class_id") ?: ctx.selectedClassId.orEmpty(),
-                    options = ctx.classes.map { it.id to it.name }
-                )
-            ),
+        TripFormSheet(
+            ctx = ctx,
+            current = editing,
+            defaultType = wantedType,
             onDismiss = { showForm = false },
-            onSubmit = { values ->
-                scope.launch {
-                    val body = jsonObjectOf(
-                        "trip_name" to jStr(values["trip_name"].orEmpty().trim()),
-                        "trip_date" to jStrOpt(values["trip_date"]),
-                        "cost" to jOptNum(values["cost"]),
-                        "location" to jStrOpt(values["location"]),
-                        "target_type" to jStr(if (tab == 0) "boy" else "teacher"),
-                        "class_id" to jOptNum(values["class_id"] ?: ctx.selectedClassId)
-                    )
-                    val result = apiResult {
-                        if (current == null) ctx.api.mutate("POST", "/trips", body)
-                        else ctx.api.mutate("PATCH", "/trips/${current.s("id")}", body)
-                    }
-                    if (result.isSuccess) { showForm = false; refresh += 1; ctx.say("تم حفظ الرحلة.") }
-                    else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الحفظ.") ?: "")
-                }
-            }
+            onSaved = { showForm = false; refresh += 1 }
         )
     }
     deleting?.let { row ->
@@ -396,33 +428,189 @@ fun TripsScreen(ctx: AppCtx) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TripFormSheet(
+    ctx: AppCtx,
+    current: JsonObject?,
+    defaultType: String,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(current?.s("trip_name", "name").orEmpty()) }
+    var cost by remember { mutableStateOf(current?.sOrNull("cost", "price") ?: "") }
+    var date by remember { mutableStateOf(current?.sOrNull("created_at", "trip_date", "date")?.take(10) ?: todayIso()) }
+    var type by remember { mutableStateOf(current?.sOrNull("target_type") ?: defaultType) }
+    var status by remember { mutableStateOf(current?.sOrNull("status") ?: "active") }
+    var selectedClasses by remember {
+        mutableStateOf(
+            current?.tripClassIds()?.toSet()
+                ?.ifEmpty { listOfNotNull(current.sOrNull("class_id")).toSet() }
+                ?: listOfNotNull(ctx.selectedClassId).toSet()
+        )
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Sheet(if (current == null) "رحلة جديدة" else "تعديل الرحلة", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("اسم الرحلة") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = cost,
+            onValueChange = { cost = it },
+            label = { Text("قيمة الاشتراك (جنيه)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("تاريخ التسجيل", style = MaterialTheme.typography.labelLarge, color = Navy)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(PrimarySoft)
+                .clickable { showDatePicker = true }
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Text("📅 ${formatDateAr(date)}", style = MaterialTheme.typography.bodyMedium, color = Navy)
+        }
+        Text("نوع الرحلة", style = MaterialTheme.typography.labelLarge, color = Navy)
+        ChipRow {
+            FsChip("أولاد", type == "boy", { type = "boy" })
+            FsChip("خدام", type == "teacher", { type = "teacher" })
+        }
+        if (type == "boy") {
+            Text("الفصول (اختار فصل أو أكثر)", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                ctx.classes.forEach { klass ->
+                    FsChip(klass.name, klass.id in selectedClasses, {
+                        selectedClasses = if (klass.id in selectedClasses) selectedClasses - klass.id else selectedClasses + klass.id
+                    })
+                }
+            }
+        } else {
+            Text("رحلة الخدام لكل فصول الكنيسة.", style = MaterialTheme.typography.bodySmall, color = Info)
+        }
+        if (current != null) {
+            Text("حالة الرحلة", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                FsChip("نشطة", status == "active", { status = "active" })
+                FsChip("قديمة (متوقفة)", status == "inactive", { status = "inactive" })
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        FsButton(
+            "حفظ",
+            onClick = {
+                val costValue = cost.trim().toDoubleOrNull()
+                if (name.isBlank()) { ctx.say("اكتب اسم الرحلة.") }
+                else if (costValue == null || costValue < 0) { ctx.say("أدخل قيمة صحيحة.") }
+                else if (type == "boy" && selectedClasses.isEmpty()) { ctx.say("اختر فصل واحد على الأقل.") }
+                else {
+                    scope.launch {
+                        val pairs = mutableListOf<Pair<String, JsonElement?>>(
+                            "name" to jStr(name.trim()),
+                            "cost" to jOptNum(cost),
+                            "created_at" to jStr(date),
+                            "target_type" to jStr(type)
+                        )
+                        if (current != null) pairs.add("status" to jStr(status))
+                        if (type == "boy") {
+                            val ids = selectedClasses.sortedBy { it.toIntOrNull() ?: 0 }
+                            pairs.add("class_ids" to jsonArrayOf(ids.map { jNum(it) }))
+                            pairs.add("class_id" to jNum(ids.first()))
+                        }
+                        val body = jsonObjectOf(*pairs.toTypedArray())
+                        val result = apiResult {
+                            if (current == null) ctx.api.mutate("POST", "/trips", body)
+                            else ctx.api.mutate("PATCH", "/trips/${current.s("id")}", body)
+                        }
+                        if (result.isSuccess) { onSaved(); ctx.say("تم حفظ الرحلة.") }
+                        else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر الحفظ.") ?: "")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = isoToMillis(date))
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { date = millisToIso(it) }
+                    showDatePicker = false
+                }) { Text("اختيار") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("إلغاء") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
 @Composable
 fun TripDetailScreen(ctx: AppCtx, tripId: String, tripTitle: String, kind: String) {
     val scope = rememberCoroutineScope()
     var trip by remember { mutableStateOf<JsonObject?>(null) }
     var summary by remember { mutableStateOf<List<JsonObject>?>(null) }
+    var subs by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
-    var paying by remember { mutableStateOf<JsonObject?>(null) }
+    var query by remember { mutableStateOf("") }
+    var personRow by remember { mutableStateOf<JsonObject?>(null) }
+    var showRegister by remember { mutableStateOf(false) }
+    var registerInitial by remember { mutableStateOf<JsonObject?>(null) }
+    var showStatement by remember { mutableStateOf(false) }
     val canManage = ctx.profile?.canManageTrips() == true || ctx.profile?.roleKey == "super_admin"
+    val (dir, _) = rememberDirectory(ctx)
 
     LaunchedEffect(refresh, tripId) {
         val result = apiResult {
             val t = ctx.api.objOf("/trips/$tripId")
-            val s = runCatching { ctx.api.listOf("/subscriptions/trip/$tripId/summary") }.getOrDefault(emptyList())
-            t to s
+            val s = ctx.api.listOf("/subscriptions/trip/$tripId/summary")
+            val p = ctx.api.listOf("/subscriptions/trip/$tripId")
+            Triple(t, s, p)
         }
-        result.onSuccess { (t, s) -> trip = t; summary = s; error = null }
+        result.onSuccess { (t, s, p) -> trip = t; summary = s; subs = p; error = null }
             .onFailure { error = it.fsMessage("تعذر تحميل الرحلة.") }
     }
-    val rows = summary.orEmpty()
-    val totalPaid = rows.sumOf { it.n("total_paid") ?: 0.0 }
-    val totalRemaining = rows.sumOf { it.n("remaining") ?: 0.0 }
+
+    val isServantTrip = (trip?.sOrNull("target_type") ?: if (kind == "servants") "teacher" else "boy") == "teacher"
+    // Only the people who already booked a place count in the list and the totals.
+    val registered = summary.orEmpty().filter { it.b("registered") }
+    val tripCost = trip?.n("cost") ?: 0.0
+    val totalPaid = registered.sumOf { it.n("total_paid") ?: 0.0 }
+    val expected = registered.size * tripCost
+    val totalRemaining = kotlin.math.max(0.0, expected - totalPaid)
+    val visible = registered.filter { matchesArabicSearch(summaryRowName(it), query) }
+
+    val tripClasses = trip?.tripClassIds().orEmpty().ifEmpty { listOfNotNull(trip?.sOrNull("class_id")) }
+    val candidates = (dir ?: emptyList()).filter { row ->
+        if (!row.isActive) return@filter false
+        val roleOk = if (isServantTrip) row.roleKey in setOf("teacher", "admin") else row.roleKey == "user"
+        val classOk = if (isServantTrip) true else tripClasses.isEmpty() || row.classId in tripClasses
+        roleOk && classOk
+    }
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
             title = tripTitle.ifBlank { trip?.s("trip_name", "name") ?: "رحلة" },
-            subtitle = trip?.sOrNull("trip_date") ?: (if (kind == "servants") "رحلة خدام" else "رحلة أولاد"),
+            subtitle = listOfNotNull(
+                tripTypeLabel(if (isServantTrip) "teacher" else "boy"),
+                trip?.sOrNull("created_at", "trip_date", "date")?.take(10)?.let { formatDateAr(it) }
+            ).joinToString(" · ").ifBlank { null },
             onBack = { ctx.pop() },
             actions = {
                 RoundGlyph("↻", onClick = { refresh += 1 }, tint = Color.White, bg = Color.White.copy(alpha = 0.14f), size = 34.dp)
@@ -436,78 +624,298 @@ fun TripDetailScreen(ctx: AppCtx, tripId: String, tripTitle: String, kind: Strin
             item {
                 FsCard(gradient = PosterGradients[3], padding = 18.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🚌", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                        Text(if (isServantTrip) "🧑‍🏫" else "🚌", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(trip?.s("trip_name", "name") ?: tripTitle, style = MaterialTheme.typography.titleLarge, color = Color.White)
                             Text(
                                 listOfNotNull(
-                                    trip?.sOrNull("cost")?.let { "التكلفة: $it" },
-                                    trip?.sOrNull("location")?.let { "المكان: $it" },
-                                    trip?.sOrNull("description")
-                                ).joinToString(" · ").ifBlank { "تفاصيل الرحلة والاشتراكات" },
+                                    "التكلفة: ${formatNumber(tripCost)} جنيه",
+                                    trip?.sOrNull("location")?.let { "المكان: $it" }
+                                ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f)
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatTile("عدد المشتركين", "${rows.size}", "👥", Gold, Modifier.weight(1f))
+                        StatTile("عدد المشتركين", "${registered.size}", "👥", Gold, Modifier.weight(1f))
                         StatTile("محصّل", formatNumber(totalPaid), "💰", Success, Modifier.weight(1f))
                         StatTile("متبقي", formatNumber(totalRemaining), "⏳", Danger, Modifier.weight(1f))
                     }
+                    if (canManage) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FsButton("＋ اشتراك", onClick = { registerInitial = null; showRegister = true }, modifier = Modifier.weight(1f))
+                            FsButton("كشف حساب", onClick = { showStatement = true }, kind = "soft", glyph = "📋", modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        FsButton("كشف حساب", onClick = { showStatement = true }, kind = "soft", glyph = "📋", modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
+            item { SearchField(query, { query = it }, if (isServantTrip) "ابحث باسم الخادم..." else "ابحث باسم الولد...") }
             when {
                 error != null && summary == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 summary == null -> item { LoadingBox() }
-                rows.isEmpty() -> item { EmptyBox("مفيش اشتراكات", "لسه محدش اشترك في الرحلة دي.", "🎟️") }
-                else -> items(rows, key = { it.s("boy_id", "assignment_id", "teacher_id") }) { row ->
-                    val name = row.s("boy_name", "teacher_name", "full_name").ifBlank { "مشترك" }
+                registered.isEmpty() -> item { EmptyBox("مفيش اشتراكات", "لسه محدش اشترك في الرحلة دي.", "🎟️") }
+                visible.isEmpty() -> item { EmptyBox("لا توجد نتائج", "جرّب اسم تاني.", "🔍") }
+                else -> items(visible, key = { summaryRowId(it) }) { row ->
+                    val name = summaryRowName(row)
                     val paid = row.n("total_paid") ?: 0.0
                     val remaining = row.n("remaining") ?: 0.0
+                    val label = when {
+                        remaining <= 0 -> "مكتمل"
+                        paid <= 0 -> "حجز اسم"
+                        else -> "جزئي"
+                    }
                     ListCard(
                         title = name,
-                        subtitle = "دفع: ${formatNumber(paid)} · متبقي: ${formatNumber(remaining)}",
-                        meta = if (row.b("registered")) "مسجل ✓" else "غير مسجل",
+                        subtitle = "دفع: ${formatNumber(paid)} · متبقي: ${formatNumber(kotlin.math.max(0.0, remaining))}",
+                        meta = label,
                         leading = { Avatar(name, 40.dp) },
+                        onClick = { personRow = row },
                         trailing = if (canManage) {
                             {
-                                RoundGlyph("＋", onClick = { paying = row }, size = 32.dp, tint = NavyDark, bg = Gold)
+                                RoundGlyph("＋", onClick = { registerInitial = row; showRegister = true }, size = 32.dp, tint = NavyDark, bg = Gold)
                             }
                         } else null
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+        }
+    }
+
+    // Who paid how much, when, and to whom.
+    personRow?.let { person ->
+        val pid = summaryRowId(person)
+        val name = summaryRowName(person)
+        val paid = person.n("total_paid") ?: 0.0
+        val remaining = person.n("remaining") ?: 0.0
+        val history = subs.filter { subscriptionPersonId(it) == pid }
+        Sheet("سجل $name", onDismiss = { personRow = null }) {
+            FsCard(gradient = PosterGradients[3], padding = 18.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("دفع", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                        Text("${formatNumber(paid)} جنيه", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("متبقي", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                        Text("${formatNumber(kotlin.math.max(0.0, remaining))} جنيه", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    }
+                }
+            }
+            Text("الحركات", style = MaterialTheme.typography.titleMedium, color = Navy)
+            if (history.isEmpty()) {
+                EmptyBox("مفيش حركات", "لسه مفيش دفعات مسجلة.", "📭")
+            } else {
+                history.forEach { sub ->
+                    val recover = sub.s("type") == "recover"
+                    val amount = sub.n("value") ?: 0.0
+                    ListCard(
+                        title = (if (recover) "سحب " else "دفع ") + "${formatNumber(amount)} جنيه",
+                        subtitle = listOfNotNull(
+                            sub.sOrNull("created_by_name")?.let { "بواسطة: $it" },
+                            sub.sOrNull("note")?.let { "ملاحظة: $it" }
+                        ).joinToString(" · ").ifBlank { if (recover) "استرداد" else "دفعة" },
+                        meta = sub.sOrNull("created_at")?.take(10)?.let { "📅 ${formatDateAr(it)}" }
                     )
                 }
             }
         }
     }
 
-    paying?.let { row ->
-        val personId = row.s("boy_id", "assignment_id", "teacher_id")
-        FormSheet(
-            title = "تسجيل دفعة — ${row.s("boy_name", "teacher_name", "full_name")}",
-            fields = listOf(
-                FormField("value", "المبلغ", row.sOrNull("remaining") ?: "", number = true),
-                FormField("note", "ملاحظة", "")
-            ),
-            submitLabel = "تسجيل الدفعة",
-            onDismiss = { paying = null },
-            onSubmit = { values ->
-                scope.launch {
-                    val body = jsonObjectOf(
-                        "trip_id" to jNum(tripId),
-                        "boy_assignment_id" to jNum(personId),
-                        "teacher_assignment_id" to jNum(personId),
-                        "type" to jStr("payment"),
-                        "value" to jOptNum(values["value"]),
-                        "payment_type" to jStr("money"),
-                        "note" to jStrOpt(values["note"]),
-                        "date" to jStr(todayIso())
+    if (showRegister) {
+        RegisterSubscriptionSheet(
+            ctx = ctx,
+            tripId = tripId,
+            tripCost = tripCost,
+            isServantTrip = isServantTrip,
+            candidates = candidates,
+            summary = summary.orEmpty(),
+            initial = registerInitial,
+            onDismiss = { showRegister = false; registerInitial = null },
+            onSaved = { refresh += 1 }
+        )
+    }
+
+    if (showStatement) {
+        val totals = linkedMapOf<String, Pair<String, Double>>()
+        subs.forEach { sub ->
+            val id = sub.sOrNull("created_by") ?: "unknown"
+            val name = sub.sOrNull("created_by_name") ?: if (id == "unknown") "غير معروف" else "مستخدم #$id"
+            val value = sub.n("value") ?: 0.0
+            val delta = if (sub.s("type") == "recover") -value else value
+            val prev = totals[id]
+            totals[id] = (prev?.first ?: name) to ((prev?.second ?: 0.0) + delta)
+        }
+        val statementRows = totals.map { Triple(it.key, it.value.first, it.value.second) }
+            .filter { it.third != 0.0 }
+            .sortedByDescending { it.third }
+        val grand = statementRows.sumOf { it.third }
+        Sheet("كشف حساب الخدام", onDismiss = { showStatement = false }) {
+            Text(
+                "إجمالي المحصّل عبر الخدام: ${formatNumber(grand)} جنيه",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Navy
+            )
+            if (statementRows.isEmpty()) {
+                EmptyBox("مفيش دفعات", "لسه مفيش مبالغ مسجلة في الرحلة.", "📭")
+            } else {
+                statementRows.forEach { (_, name, total) ->
+                    ListCard(
+                        title = name,
+                        subtitle = "المستلم: ${formatNumber(total)} جنيه",
+                        leading = { Avatar(name, 38.dp) },
+                        trailing = {
+                            Text(
+                                "${formatNumber(total)} ج",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (total < 0) Danger else Success
+                            )
+                        }
                     )
-                    val result = apiResult { ctx.api.mutate("POST", "/subscriptions", body) }
-                    if (result.isSuccess) { paying = null; refresh += 1; ctx.say("تم تسجيل الدفعة.") }
-                    else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر تسجيل الدفعة.") ?: "")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RegisterSubscriptionSheet(
+    ctx: AppCtx,
+    tripId: String,
+    tripCost: Double,
+    isServantTrip: Boolean,
+    candidates: List<DirectoryRow>,
+    summary: List<JsonObject>,
+    initial: JsonObject?,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var pickedId by remember { mutableStateOf(initial?.let { summaryRowId(it) }) }
+    var pickedName by remember { mutableStateOf(initial?.let { summaryRowName(it) } ?: "") }
+    var query by remember { mutableStateOf(initial?.let { summaryRowName(it) } ?: "") }
+    var type by remember { mutableStateOf("charge") }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    val personLabel = if (isServantTrip) "الخادم" else "الولد"
+    val matches = if (query.isBlank() || (pickedId != null && query == pickedName)) emptyList()
+    else candidates.filter { matchesArabicSearch(it.fullName, query) }.take(10)
+
+    val summaryRow = summary.firstOrNull { summaryRowId(it) == pickedId }
+    val paid = summaryRow?.n("total_paid") ?: 0.0
+    val remaining = summaryRow?.n("remaining") ?: tripCost
+    val charged = summaryRow?.n("total_charged") ?: 0.0
+    val amountValue = amount.trim().toDoubleOrNull()
+    val invalidAmount = amountValue == null || amountValue < 0 || (type == "recover" && amountValue <= 0)
+    val overBalance = type == "charge" && amountValue != null && amountValue > remaining
+    val overRecover = type == "recover" && amountValue != null && amountValue > charged
+
+    Sheet(if (initial == null) "تسجيل اشتراك" else "تسجيل اشتراك — ${summaryRowName(initial)}", onDismiss = onDismiss) {
+        SearchField(
+            query,
+            {
+                query = it
+                if (pickedId != null && it != pickedName) pickedId = null
+            },
+            "ابحث باسم $personLabel..."
+        )
+        matches.forEach { cand ->
+            ListCard(
+                title = cand.fullName,
+                subtitle = cand.className.ifBlank { null },
+                leading = { Avatar(cand.fullName, 36.dp) },
+                onClick = {
+                    pickedId = cand.assignmentId
+                    pickedName = cand.fullName
+                    query = cand.fullName
+                },
+                trailing = {
+                    RoundGlyph("＋", onClick = {
+                        pickedId = cand.assignmentId
+                        pickedName = cand.fullName
+                        query = cand.fullName
+                    }, size = 30.dp, tint = NavyDark, bg = Gold)
+                }
+            )
+        }
+        if (pickedId != null) {
+            FsCard(padding = 12.dp) {
+                Text("المختار: $pickedName", style = MaterialTheme.typography.titleSmall, color = Navy)
+                Text(
+                    "دفع: ${formatNumber(paid)} جنيه · متبقي: ${formatNumber(kotlin.math.max(0.0, remaining))} جنيه · التكلفة: ${formatNumber(tripCost)} جنيه",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Info
+                )
+            }
+            Text("نوع الحركة", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                FsChip("دفع", type == "charge", { type = "charge" })
+                FsChip("سحب", type == "recover", { type = "recover" })
+            }
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = { Text("المبلغ (جنيه)") },
+                placeholder = { Text(if (type == "charge") "0 = حجز الاسم" else "") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("ملاحظة (اختياري)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (overBalance) {
+                Text("المبلغ أكبر من الباقي عليه (${formatNumber(remaining)} جنيه).", style = MaterialTheme.typography.bodySmall, color = Danger)
+            }
+            if (overRecover) {
+                Text("المبلغ أكبر من المدفوع مسبقاً (${formatNumber(charged)} جنيه).", style = MaterialTheme.typography.bodySmall, color = Danger)
+            }
+        } else if (query.isBlank()) {
+            Text("اكتب اسم $personLabel في البحث واختاره.", style = MaterialTheme.typography.bodySmall, color = Info)
+        } else if (matches.isEmpty()) {
+            Text("لا يوجد $personLabel بهذا الاسم.", style = MaterialTheme.typography.bodySmall, color = Info)
+        }
+        FsButton(
+            "تأكيد",
+            onClick = {
+                if (pickedId == null) { ctx.say("اختر $personLabel من القائمة.") }
+                else if (invalidAmount) { ctx.say("أدخل مبلغ صحيح.") }
+                else if (overBalance || overRecover) { ctx.say("المبلغ أكبر من المسموح.") }
+                else if (!busy) {
+                    busy = true
+                    scope.launch {
+                        val body = jsonObjectOf(
+                            "trip_id" to jNum(tripId),
+                            "boy_assignment_id" to jNum(pickedId.orEmpty()),
+                            "type" to jStr(type),
+                            "value" to jOptNum(amount),
+                            "payment_type" to jStr("money"),
+                            "note" to jStrOpt(note),
+                            "date" to jStr(todayIso())
+                        )
+                        val result = apiResult { ctx.api.mutate("POST", "/subscriptions", body) }
+                        busy = false
+                        if (result.isSuccess) {
+                            onSaved()
+                            onDismiss()
+                            ctx.say(if (type == "recover") "تم سحب المبلغ." else "تم تسجيل الدفعة.")
+                        } else ctx.say(result.exceptionOrNull()?.fsMessage("تعذر تسجيل الاشتراك.") ?: "")
+                    }
+                }
+            },
+            enabled = pickedId != null && !invalidAmount && !overBalance && !overRecover,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
