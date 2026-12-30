@@ -176,6 +176,7 @@ fun FollowUpScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
     var dialogTarget by remember { mutableStateOf<DirectoryRow?>(null) }
+    var query by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var locationMenu by remember { mutableStateOf<DirectoryRow?>(null) }
     var locatingBoy by remember { mutableStateOf<DirectoryRow?>(null) }
@@ -279,6 +280,11 @@ fun FollowUpScreen(
     } else {
         targets
     }
+    val searchedTargets = if (query.isBlank()) visibleTargets else visibleTargets.filter { target ->
+        matchesArabicSearch(target.fullName, query) ||
+            matchesArabicSearch(target.phone, query) ||
+            matchesArabicSearch(target.phone2, query)
+    }
 
     Column(
         modifier = Modifier
@@ -343,6 +349,8 @@ fun FollowUpScreen(
             }
         }
 
+        SearchField(query, { query = it }, "ابحث بالاسم...")
+
         error?.let { MessageBanner(it, Danger) }
         if (selectedClassId.isNullOrBlank()) {
             Text("اختر فصلاً من القائمة أولاً.", color = Info)
@@ -355,8 +363,10 @@ fun FollowUpScreen(
         } else {
             if (visibleTargets.isEmpty()) {
                 Text("لا توجد أسماء في هذا الفصل.", color = Info)
+            } else if (searchedTargets.isEmpty()) {
+                Text("لا توجد نتائج.", color = Info)
             }
-            visibleTargets.forEach { target ->
+            searchedTargets.forEach { target ->
                 val targetLogs = logsByTarget[target.assignmentId].orEmpty()
                 val coords = coordsOf(target)
                 val tel = target.phone.ifBlank { target.phone2 }
@@ -393,53 +403,53 @@ fun FollowUpScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FuAction(
-                                if (coords == null) "📍 موقع" else "📍 خرائط",
-                                onClick = {
-                                    if (coords == null) {
-                                        locatingBoy = target
-                                        fetchLocation()
-                                    } else {
-                                        locationMenu = target
-                                    }
-                                }
+                            IconGlyph(
+                                icon = FsIcons.Pin,
+                                label = if (coords == null) "موقع" else "خرائط",
+                                onClick = { locationMenu = target },
+                                size = 34.dp
                             )
                             if (tel.isNotBlank()) {
-                                FuAction("📞 اتصال", {
-                                    openExternalUrl("tel:${tel.replace(" ", "")}")
-                                })
+                                IconGlyph(
+                                    icon = FsIcons.Phone,
+                                    label = "اتصال",
+                                    onClick = { openExternalUrl("tel:${tel.replace(" ", "")}") },
+                                    tint = Teal,
+                                    bg = PrimarySoft,
+                                    size = 34.dp
+                                )
                             }
                             if (waPhone.isNotBlank()) {
-                                FuAction("واتساب", {
-                                    openExternalUrl(whatsappLink(waPhone))
-                                })
+                                IconGlyph(
+                                    icon = FsIcons.WhatsApp,
+                                    label = "واتساب",
+                                    onClick = { openExternalUrl(whatsappLink(waPhone)) },
+                                    tint = Success,
+                                    bg = SuccessSoft,
+                                    size = 34.dp
+                                )
                             }
-                            FuAction("👁 تفاصيل", {
-                                ctx.push(Dest.BoyProfile(target.assignmentId, target.fullName))
-                            })
+                            IconGlyph(
+                                icon = FsIcons.Eye,
+                                label = "تفاصيل",
+                                onClick = { ctx.push(Dest.BoyProfile(target.assignmentId, target.fullName)) },
+                                size = 34.dp
+                            )
                             if (canWrite) {
                                 FuAction(
-                                    if (targetLogs.isEmpty()) "♥ تسجيل افتقاد" else "♥ افتقاد جديد",
+                                    if (targetLogs.isEmpty()) "تسجيل افتقاد" else "افتقاد جديد",
                                     onClick = { dialogTarget = target },
                                     kind = "primary"
                                 )
                             }
                         }
-                        if (targetLogs.isEmpty()) {
+                        targetLogs.forEach { log ->
                             Text(
-                                "لسه ماتسجلش افتقاد",
+                                "✓ ${followStatusLabel(log.status)}" +
+                                    if (log.note.isNotBlank()) " — ${log.note}" else "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Info
+                                color = Success
                             )
-                        } else {
-                            targetLogs.forEach { log ->
-                                Text(
-                                    "✓ ${followStatusLabel(log.status)}" +
-                                        if (log.note.isNotBlank()) " — ${log.note}" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Success
-                                )
-                            }
                         }
                     }
                 }
@@ -473,9 +483,14 @@ fun FollowUpScreen(
             title = { Text(locBoy.fullName) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("موقع البيت", style = MaterialTheme.typography.labelLarge, color = Navy)
+                    Text(
+                        if (coords == null) "الموقع مش مسجل" else "الموقع مسجل ✓",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (coords == null) Info else Success
+                    )
                     FsButton(
                         "عرض على خرائط جوجل",
+                        enabled = coords != null,
                         onClick = {
                             val c = coords
                             if (c != null) {
@@ -527,10 +542,11 @@ fun FollowUpScreen(
                             }
                         }
                     }
-                    OutlinedTextField(
+                    FsDateField(
                         value = logDate,
-                        onValueChange = { logDate = it },
-                        label = { Text("التاريخ (YYYY-MM-DD)") },
+                        onChange = { logDate = it },
+                        label = "تاريخ الافتقاد",
+                        minYear = 2020,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(

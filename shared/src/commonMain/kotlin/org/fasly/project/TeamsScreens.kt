@@ -31,6 +31,8 @@ import org.fasly.project.auth.canWriteTeams
 import org.fasly.project.data.DirectoryRow
 import org.fasly.project.data.boysOf
 
+private data class ServantPick(val boyId: String, val boyName: String, val teacherId: String, val teacherName: String)
+
 /* =============================================================== groups */
 
 @Composable
@@ -40,6 +42,8 @@ fun GroupsScreen(ctx: AppCtx) {
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var assignTo by remember { mutableStateOf<JsonObject?>(null) }
+    var boyToAssign by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingServant by remember { mutableStateOf<ServantPick?>(null) }
     var sheetMode by remember { mutableStateOf("unassigned") }
     var sheetQuery by remember { mutableStateOf("") }
     var showDistributed by remember { mutableStateOf(false) }
@@ -248,10 +252,17 @@ fun GroupsScreen(ctx: AppCtx) {
             if (visibleUnassigned.isNotEmpty()) {
                 item { SectionHeader("أولاد بدون مجموعة", "${visibleUnassigned.size}") }
                 items(visibleUnassigned) { boy ->
+                    val boyId = boy.s("id", "assignment_id", "boy_id")
+                    val boyName = boy.s("full_name", "boy_name").ifBlank { "ولد" }
                     ListCard(
-                        title = boy.s("full_name", "boy_name").ifBlank { "ولد" },
+                        title = boyName,
                         subtitle = boy.sOrNull("class_name"),
-                        leading = { Avatar(boy.s("full_name", "boy_name"), 36.dp) }
+                        leading = { Avatar(boyName, 36.dp) },
+                        trailing = if (canWrite) {
+                            {
+                                RoundGlyph("＋", onClick = { boyToAssign = boyId to boyName }, size = 32.dp, tint = NavyDark, bg = Gold)
+                            }
+                        } else null
                     )
                 }
             }
@@ -405,6 +416,49 @@ fun GroupsScreen(ctx: AppCtx) {
                 }
             }
         }
+    }
+
+    // Per-boy add to a servant: choose servant then confirm.
+    boyToAssign?.let { (boyId, boyName) ->
+        Sheet("اختر الخادم لـ $boyName", onDismiss = { boyToAssign = null }) {
+            if (groups.isEmpty()) {
+                EmptyBox("مفيش خدام", "لسه مفيش مجموعات في الفصل ده.", "🧩")
+            } else {
+                groups.forEach { group ->
+                    val tid = group.s("teacher_id", "id")
+                    val tname = group.s("teacher_name", "name").ifBlank { "خادم" }
+                    val boys = group.list("boys")
+                    if (boys.none { it.s("id", "assignment_id", "boy_id") == boyId }) {
+                        ListCard(
+                            title = tname,
+                            subtitle = "${boys.size} ولد في المجموعة",
+                            onClick = {
+                                boyToAssign = null
+                                pendingServant = ServantPick(boyId, boyName, tid, tname)
+                            },
+                            leading = { Avatar(tname, 36.dp) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+    pendingServant?.let { pick ->
+        val boyId = pick.boyId
+        val boyName = pick.boyName
+        val tid = pick.teacherId
+        val tname = pick.teacherName
+        ConfirmDialog(
+            "تأكيد الإضافة",
+            "سيتم إضافة $boyName إلى مجموعة $tname. هل أنت متأكد؟",
+            confirmLabel = "تأكيد",
+            danger = false,
+            onConfirm = {
+                pendingServant = null
+                assignBoy(boyId, boyName, tid, tname)
+            },
+            onDismiss = { pendingServant = null }
+        )
     }
 }
 
@@ -597,9 +651,18 @@ fun TeamDetailScreen(ctx: AppCtx, teamId: String, teamName: String) {
     }
     val all = members.orEmpty()
     val memberIds = all.mapNotNull { it.sOrNull("assignment_id") }.toSet()
-    val boys = all.filter { it.s("member_type") != "teacher" && it.s("role_name").lowercase() !in setOf("teacher", "admin") }
-    val teachers = all.filter { it.s("member_type") == "teacher" || it.s("role_name").lowercase() in setOf("teacher", "admin", "general_admin") }
-    val shown = if (tab == 0) boys else teachers
+    val boys = all.filter {
+        val mt = it.s("member_type").lowercase()
+        mt == "boy" || mt == "" && it.s("role_name").equals("BOY", ignoreCase = true) ||
+            it.s("role_name").equals("BOY", ignoreCase = true)
+    }
+    val teachers = all.filter {
+        val mt = it.s("member_type").lowercase()
+        mt == "teacher" || it.s("role_name").uppercase() in setOf("TEACHER", "ADMIN", "GENERAL_ADMIN", "ABONA")
+    }
+    // Fallback so a team that actually has members never looks empty.
+    val boysFixed = if (boys.isEmpty() && teachers.isEmpty() && all.isNotEmpty()) all else boys
+    val shown = if (tab == 0) boysFixed else teachers
     val dirBoys = (rows ?: emptyList()).boysOf(null)
     val dirServants = (rows ?: emptyList()).filter { it.isActive && it.roleKey in setOf("teacher", "admin") }
     val candidates: List<DirectoryRow> = if (tab == 0) dirBoys else dirServants
@@ -607,13 +670,13 @@ fun TeamDetailScreen(ctx: AppCtx, teamId: String, teamName: String) {
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
             title = teamName.ifBlank { "الفريق" },
-            subtitle = "${boys.size} ولد · ${teachers.size} خادم",
+            subtitle = "${boysFixed.size} ولد · ${teachers.size} خادم",
             onBack = { ctx.pop() },
             actions = {
                 if (canWrite) RoundGlyph("＋", onClick = { adding = true }, tint = NavyDark, bg = Gold, size = 34.dp)
             }
         )
-        TabsBar(listOf("الأولاد (${boys.size})", "الخدام (${teachers.size})"), tab, { tab = it })
+        TabsBar(listOf("الأولاد (${boysFixed.size})", "الخدام (${teachers.size})"), tab, { tab = it })
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),

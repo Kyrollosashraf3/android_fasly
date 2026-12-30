@@ -17,14 +17,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,7 +117,6 @@ fun PersonScreen(ctx: AppCtx, personId: String?, assignmentId: String? = null) {
     var assignments by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var tick by remember { mutableStateOf(0) }
     var imagesRefresh by remember { mutableStateOf(0) }
-    var showBirthPicker by remember { mutableStateOf(false) }
     var showFaceDialog by remember { mutableStateOf(false) }
     var showLocDialog by remember { mutableStateOf(false) }
     var showAssignDialog by remember { mutableStateOf(false) }
@@ -368,23 +364,13 @@ fun PersonScreen(ctx: AppCtx, personId: String?, assignmentId: String? = null) {
                     ) {
                         FsButton("📷 إضافة صورة", onClick = { pickImage() }, enabled = !busy, kind = "soft")
                         FsButton("تسجيل بصمة وجه", onClick = { showFaceDialog = true }, enabled = !busy, kind = "soft")
-                        if (hasLocation) {
-                            FsButton(
-                                "📍 عرض اللوكيشن",
-                                onClick = {
-                                    showLocDialog = true
-                                },
-                                enabled = !busy,
-                                kind = "soft"
-                            )
-                        } else {
-                            FsButton(
-                                "📍 تسجيل اللوكيشن",
-                                onClick = { fetchLocation() },
-                                enabled = !busy,
-                                kind = "soft"
-                            )
-                        }
+                        FsButton(
+                            "اللوكيشن",
+                            onClick = { showLocDialog = true },
+                            enabled = !busy,
+                            kind = "soft",
+                            glyph = "📍"
+                        )
                     }
                     if (hasLocation) {
                         Text(
@@ -420,31 +406,14 @@ fun PersonScreen(ctx: AppCtx, personId: String?, assignmentId: String? = null) {
                     FsChip("ذكر", gender == "m", { gender = "m" }, glyph = "👦")
                     FsChip("أنثى", gender == "f", { gender = "f" }, glyph = "👧")
                 }
-                // Birth date: tap to pick day / month / year
-                val birthLabel = if (birthDate.isNotBlank()) formatDateAr(birthDate) else "اختر تاريخ الميلاد"
-                Text("تاريخ الميلاد", style = MaterialTheme.typography.labelLarge, color = Navy)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White)
-                        .border(1.dp, NavyLine, RoundedCornerShape(14.dp))
-                        .clickable { showBirthPicker = true }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("📅", fontSize = 16.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        birthLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (birthDate.isNotBlank()) Navy else Info,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("▾", color = Info)
-                }
+                // Birth date: day / month / year pickers
+                FsDateField(
+                    value = birthDate,
+                    onChange = { birthDate = it },
+                    label = "تاريخ الميلاد",
+                    minYear = 1940,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(zone, { zone = it }, label = { Text("المنطقة") }, singleLine = true,
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(address, { address = it }, label = { Text("العنوان") }, singleLine = true,
@@ -577,33 +546,20 @@ fun PersonScreen(ctx: AppCtx, personId: String?, assignmentId: String? = null) {
         }
     }
 
-    if (showBirthPicker) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = isoToMillis(birthDate))
-        DatePickerDialog(
-            onDismissRequest = { showBirthPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { birthDate = millisToIso(it) }
-                    showBirthPicker = false
-                }) { Text("اختيار") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBirthPicker = false }) { Text("إلغاء") }
-            }
-        ) {
-            DatePicker(state = pickerState)
-        }
-    }
-
     if (showLocDialog) {
         AlertDialog(
             onDismissRequest = { showLocDialog = false },
             title = { Text("لوكيشن ${name.ifBlank { "الشخص" }}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("الموقع مسجل ✓", color = Success, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (hasLocation) "الموقع مسجل ✓" else "الموقع مش مسجل",
+                        color = if (hasLocation) Success else Info,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     FsButton(
                         "عرض على خرائط جوجل",
+                        enabled = hasLocation,
                         onClick = {
                             openExternalUrl("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
                             showLocDialog = false

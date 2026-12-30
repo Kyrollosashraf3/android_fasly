@@ -27,9 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import org.fasly.project.auth.ROLE_LABELS
 import org.fasly.project.auth.canManageAccounts
@@ -142,24 +144,71 @@ fun ClassesScreen(ctx: AppCtx) {
     var rows by remember { mutableStateOf<List<JsonObject>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var year by remember { mutableStateOf("") }
+    var yearOptions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var currentYear by remember { mutableStateOf("") }
+    var savingYear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<JsonObject?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
+    // form state
+    var formName by remember { mutableStateOf("") }
+    var formYear by remember { mutableStateOf("") }
+    var formSort by remember { mutableStateOf("") }
+    var formNextYear by remember { mutableStateOf("") }
+    var formNextClass by remember { mutableStateOf("") }
+    var formTerminal by remember { mutableStateOf(false) }
     val canManage = ctx.profile?.canManageClasses() == true
+    val isSuperAdmin = ctx.profile?.roleKey == "super_admin"
 
     LaunchedEffect(refresh, ctx.churchId) {
         val result = apiResult { ctx.api.listOf("/classes") }
         result.onSuccess { rows = it; error = null }.onFailure { error = it.fsMessage("تعذر تحميل الفصول.") }
+        val yres = apiResult { ctx.api.objOf("/classes/years") }
+        yres.onSuccess {
+            val list = it.ids("years")
+            val active = it.sOrNull("current_year").orEmpty()
+            yearOptions = list
+            currentYear = active
+            if (year.isBlank() || (year != "all" && year !in list)) {
+                year = if (active.isNotBlank()) active else "all"
+            }
+        }
+    }
+
+    val shown = if (year == "all" || year.isBlank()) rows.orEmpty() else rows.orEmpty().filter { it.s("academic_year") == year }
+    val nextYears = rows.orEmpty().map { it.s("academic_year") }.filter { it.isNotBlank() && it != formYear }.distinct().sorted().reversed()
+    val nextOptions = rows.orEmpty().filter { it.s("academic_year") == formNextYear && (editing == null || it.s("id") != editing!!.s("id") || formTerminal) }
+
+    fun openForm(klass: JsonObject?) {
+        editing = klass
+        if (klass == null) {
+            formName = ""
+            formYear = currentYear.ifBlank { yearOptions.firstOrNull().orEmpty() }
+            formSort = ""
+            formNextYear = ""
+            formNextClass = ""
+            formTerminal = false
+        } else {
+            formName = klass.s("name")
+            formYear = klass.s("academic_year")
+            formSort = klass.s("sort_order")
+            formTerminal = klass.b("is_terminal")
+            val target = rows.orEmpty().firstOrNull { it.s("id") == klass.s("next_class_id") }
+            formNextYear = target?.s("academic_year").orEmpty()
+            formNextClass = klass.s("next_class_id")
+        }
+        showForm = true
     }
 
     Column(Modifier.fillMaxSize()) {
         FsTopBar(
             title = "الفصول",
-            subtitle = "${rows?.size ?: 0} فصل",
+            subtitle = "${shown.size} فصل",
             onBack = { ctx.pop() },
             actions = {
                 if (canManage) {
-                    RoundGlyph("＋", onClick = { editing = null; showForm = true }, tint = NavyDark, bg = Gold, size = 34.dp)
+                    RoundGlyph("＋", onClick = { openForm(null) }, tint = NavyDark, bg = Gold, size = 34.dp)
                 }
             }
         )
@@ -169,11 +218,48 @@ fun ClassesScreen(ctx: AppCtx) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item { ChurchChips(ctx) }
+            if (isSuperAdmin && yearOptions.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("السنة الحالية", style = MaterialTheme.typography.labelLarge, color = Navy)
+                        ChipRow {
+                            yearOptions.forEach { y ->
+                                FsChip(y, currentYear == y, {
+                                    if (y != currentYear && !savingYear) {
+                                        savingYear = true
+                                        scope.launch {
+                                            val res = apiResult { ctx.api.mutate("PUT", "/classes/current-year", jsonObjectOf("academic_year" to jStr(y))) }
+                                            if (res.isSuccess) {
+                                                currentYear = y
+                                                year = y
+                                                ctx.say("السنة الحالية بقت $y.")
+                                                val r2 = apiResult { ctx.api.listOf("/classes") }
+                                                r2.onSuccess { rows = it }
+                                            } else {
+                                                ctx.say(res.exceptionOrNull()?.fsMessage("تعذر تغيير السنة.") ?: "")
+                                            }
+                                            savingYear = false
+                                        }
+                                    }
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+            if (yearOptions.isNotEmpty()) {
+                item {
+                    ChipRow {
+                        FsChip("كل السنوات", year == "all", { year = "all" })
+                        yearOptions.forEach { y -> FsChip(y, year == y, { year = y }) }
+                    }
+                }
+            }
             when {
                 error != null && rows == null -> item { ErrorBox(error ?: "", onRetry = { refresh += 1 }) }
                 rows == null -> item { LoadingBox() }
-                rows!!.isEmpty() -> item { EmptyBox("مفيش فصول", "أضف أول فصل للبدء.", "🏫") }
-                else -> items(rows!!, key = { it.s("id") }) { row ->
+                shown.isEmpty() -> item { EmptyBox(if (rows.orEmpty().isEmpty()) "مفيش فصول" else "مفيش فصول في السنة دي", if (rows.orEmpty().isEmpty()) "أضف أول فصل للبدء." else "اختار سنة دراسية تانية من الفلتر.", "🏫") }
+                else -> items(shown, key = { it.s("id") }) { row ->
                     ListCard(
                         title = row.s("name").ifBlank { "فصل #${row.s("id")}" },
                         subtitle = row.sOrNull("academic_year")?.let { "السنة الدراسية: $it" } ?: "بدون سنة دراسية",
@@ -186,7 +272,7 @@ fun ClassesScreen(ctx: AppCtx) {
                         trailing = if (canManage) {
                             {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    RoundGlyph("✏️", onClick = { editing = row; showForm = true }, size = 32.dp)
+                                    RoundGlyph("✏️", onClick = { openForm(row) }, size = 32.dp)
                                     RoundGlyph("🗑", onClick = { deleting = row }, size = 32.dp, tint = Danger, bg = DangerSoft)
                                 }
                             }
@@ -198,36 +284,76 @@ fun ClassesScreen(ctx: AppCtx) {
     }
 
     if (showForm) {
-        val current = editing
-        FormSheet(
-            title = if (current == null) "فصل جديد" else "تعديل الفصل",
-            fields = listOf(
-                FormField("name", "اسم الفصل", current?.s("name").orEmpty()),
-                FormField("academic_year", "السنة الدراسية", current?.s("academic_year").orEmpty(), hint = "مثال: 2026/2027")
-            ),
-            submitLabel = if (current == null) "إضافة" else "حفظ",
-            onDismiss = { showForm = false },
-            onSubmit = { values ->
-                scope.launch {
-                    val body = jsonObjectOf(
-                        "name" to jStr(values["name"].orEmpty().trim()),
-                        "academic_year" to jStrOpt(values["academic_year"])
-                    )
-                    val result = apiResult {
-                        if (current == null) ctx.api.mutate("POST", "/classes", body)
-                        else ctx.api.mutate("PATCH", "/classes/${current.s("id")}", body)
-                    }
-                    if (result.isSuccess) {
-                        showForm = false
-                        refresh += 1
-                        ctx.say("تم حفظ الفصل.")
-                        apiResult { ctx.reloadSession() }
-                    } else {
-                        ctx.say(result.exceptionOrNull()?.fsMessage("تعذر حفظ الفصل.") ?: "")
+        Sheet(title = if (editing == null) "فصل جديد" else "تعديل الفصل", onDismiss = { showForm = false }) {
+            OutlinedTextField(
+                value = formName,
+                onValueChange = { formName = it },
+                label = { Text("اسم الفصل") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("العام الدراسي", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                yearOptions.forEach { y ->
+                    FsChip(y, formYear == y, { formYear = y })
+                }
+            }
+            OutlinedTextField(
+                value = formSort,
+                onValueChange = { formSort = it },
+                label = { Text("رقم الفصل في الكنيسة") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("سنة الترقية", style = MaterialTheme.typography.labelLarge, color = Navy)
+            ChipRow {
+                FsChip("— بدون —", formNextYear.isBlank(), { formNextYear = ""; formNextClass = "" })
+                nextYears.forEach { y ->
+                    FsChip(y, formNextYear == y, { formNextYear = y; formNextClass = "" })
+                }
+            }
+            if (formNextYear.isNotBlank()) {
+                Text("الفصل التالي (الترقية)", style = MaterialTheme.typography.labelLarge, color = Navy)
+                ChipRow {
+                    FsChip("— بدون —", formNextClass.isBlank(), { formNextClass = "" })
+                    nextOptions.forEach { c ->
+                        FsChip(c.s("name"), formNextClass == c.s("id"), { formNextClass = c.s("id") })
                     }
                 }
             }
-        )
+            FsChip("آخر محطة (شباب / خريج)", formTerminal, { formTerminal = !formTerminal })
+            Spacer(Modifier.height(4.dp))
+            FsButton(
+                if (editing == null) "إضافة" else "حفظ",
+                onClick = {
+                    scope.launch {
+                        val body = jsonObjectOf(
+                            "name" to jStr(formName.trim()),
+                            "academic_year" to jStr(formYear.trim()),
+                            "sort_order" to if (formSort.isBlank()) JsonNull else jNum(formSort),
+                            "next_class_id" to if (formNextClass.isBlank() || formNextYear.isBlank()) JsonNull else jNum(formNextClass),
+                            "is_terminal" to jBool(formTerminal)
+                        )
+                        val result = apiResult {
+                            if (editing == null) ctx.api.mutate("POST", "/classes", body)
+                            else ctx.api.mutate("PATCH", "/classes/${editing!!.s("id")}", body)
+                        }
+                        if (result.isSuccess) {
+                            showForm = false
+                            refresh += 1
+                            ctx.say("تم حفظ الفصل.")
+                            apiResult { ctx.reloadSession() }
+                        } else {
+                            ctx.say(result.exceptionOrNull()?.fsMessage("تعذر حفظ الفصل.") ?: "")
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
     deleting?.let { row ->
         ConfirmDialog(

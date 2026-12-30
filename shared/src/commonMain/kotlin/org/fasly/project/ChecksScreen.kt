@@ -340,7 +340,7 @@ fun ChecksScreen(
 
     LaunchedEffect(dirty, saving, canWrite, selectedClassId, date) {
         if (canWrite && dirty && !saving) {
-            delay(60_000)
+            delay(30_000)
             save(silent = true)
         }
     }
@@ -475,35 +475,33 @@ fun ChecksScreen(
                                 }
                             }
                         }
-                        CHECK_FLAGS.chunked(3).forEach { group ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                group.forEach { (key, short, _) ->
-                                    CheckChip(
-                                        short,
-                                        when (key) {
-                                            "attend" -> mark.attend
-                                            "prepare" -> mark.prepare
-                                            "liturgy" -> mark.liturgy
-                                            "follow" -> mark.follow
-                                            else -> mark.teachers_meeting
-                                        },
-                                        canWrite && !saving
-                                    ) { checked ->
-                                        val updated = when (key) {
-                                            "attend" -> mark.copy(attend = checked)
-                                            "prepare" -> mark.copy(prepare = checked)
-                                            "liturgy" -> mark.copy(liturgy = checked)
-                                            "follow" -> mark.copy(follow = checked)
-                                            else -> mark.copy(teachers_meeting = checked)
-                                        }
-                                        marks = marks + (teacher.assignmentId to updated)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CHECK_FLAGS.forEach { (key, short, _) ->
+                                CheckChip(
+                                    short,
+                                    when (key) {
+                                        "attend" -> mark.attend
+                                        "prepare" -> mark.prepare
+                                        "liturgy" -> mark.liturgy
+                                        "follow" -> mark.follow
+                                        else -> mark.teachers_meeting
+                                    },
+                                    canWrite && !saving
+                                ) { checked ->
+                                    val updated = when (key) {
+                                        "attend" -> mark.copy(attend = checked)
+                                        "prepare" -> mark.copy(prepare = checked)
+                                        "liturgy" -> mark.copy(liturgy = checked)
+                                        "follow" -> mark.copy(follow = checked)
+                                        else -> mark.copy(teachers_meeting = checked)
                                     }
+                                    marks = marks + (teacher.assignmentId to updated)
                                 }
                             }
                         }

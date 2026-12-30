@@ -46,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -159,7 +160,16 @@ fun RoundGlyph(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(glyph, color = tint, fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.Bold)
+        if (glyph == "👁") {
+            Icon(
+                imageVector = FsIcons.Eye,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(size * 0.5f)
+            )
+        } else {
+            Text(glyph, color = tint, fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

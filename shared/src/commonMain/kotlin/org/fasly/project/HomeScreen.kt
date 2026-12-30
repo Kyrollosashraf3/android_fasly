@@ -184,21 +184,23 @@ fun HomeTile(entry: MenuEntry, onClick: () -> Unit, modifier: Modifier = Modifie
                 indication = LocalIndication.current,
                 onClick = onClick
             )
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(entry.glyph, fontSize = 26.sp, color = Color.White)
-        Spacer(Modifier.height(6.dp))
+        Text(entry.glyph, fontSize = 34.sp, color = Color.White)
+        Spacer(Modifier.height(2.dp))
         Text(
             entry.title,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = Color.White,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 14.sp
         )
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -466,6 +468,34 @@ private fun HomePerformanceContent(
     }
 }
 
+/* ========================================================= home skeleton */
+
+@Composable
+private fun SkeletonBar(modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(NavyLine))
+}
+
+@Composable
+private fun HomePerformanceSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SkeletonBar(Modifier.fillMaxWidth(0.45f).height(16.dp))
+        SkeletonBar(Modifier.fillMaxWidth().height(78.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { SkeletonBar(Modifier.weight(1f).height(62.dp)) }
+        }
+        SkeletonBar(Modifier.fillMaxWidth(0.4f).height(16.dp))
+        repeat(4) { SkeletonBar(Modifier.fillMaxWidth().height(38.dp)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { SkeletonBar(Modifier.weight(1f).height(62.dp)) }
+        }
+        SkeletonBar(Modifier.fillMaxWidth(0.35f).height(16.dp))
+        SkeletonBar(Modifier.fillMaxWidth().height(70.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { SkeletonBar(Modifier.weight(1f).height(62.dp)) }
+        }
+    }
+}
+
 /* ============================================================== HOME */
 
 @Composable
@@ -608,7 +638,7 @@ fun HomeScreen(ctx: AppCtx) {
                             RoundGlyph("↻", onClick = { tick += 1 }, size = 34.dp)
                         }
                         when {
-                            loading && perf == null -> LoadingBox(Modifier.padding(8.dp), "جاري تحميل الأداء...")
+                            loading && perf == null -> HomePerformanceSkeleton()
                             perfError != null && perf == null -> ErrorBox(perfError ?: "", onRetry = { tick += 1 })
                             perf != null && perfScope != null -> HomePerformanceContent(
                                 scope = perfScope,
