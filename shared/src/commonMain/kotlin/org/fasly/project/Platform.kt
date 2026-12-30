@@ -1,6 +1,7 @@
 package org.fasly.project
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import io.ktor.client.HttpClient
 
 interface Platform {
@@ -53,3 +54,22 @@ data class PickedImage(
  */
 @Composable
 expect fun rememberImagePicker(onPicked: (List<PickedImage>) -> Unit): () -> Unit
+
+/**
+ * Live rear-camera preview for face attendance. While [paused] is false the
+ * platform sends one JPEG frame at a time to [onFrame] for matching.
+ */
+@Composable
+expect fun FaceScanCamera(
+    modifier: Modifier,
+    paused: Boolean,
+    onFrame: (PickedImage) -> Unit,
+    onError: (String) -> Unit
+)
+
+/** Opens the device camera and returns the captured photo, or an error. */
+@Composable
+expect fun rememberCameraPhoto(
+    onCaptured: (PickedImage) -> Unit,
+    onError: (String) -> Unit
+): () -> Unit

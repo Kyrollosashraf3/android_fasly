@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -205,6 +207,8 @@ fun AttendanceScreen(
     api: ApiClient,
     selectedClassId: String?,
     canWrite: Boolean,
+    canAddPerson: Boolean = false,
+    onAddPerson: () -> Unit = {},
     onMessage: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -227,7 +231,9 @@ fun AttendanceScreen(
     var teams by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var teamMemberIds by remember { mutableStateOf<Set<String>?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var showFace by remember { mutableStateOf(false) }
+    var showFaceAttendance by remember { mutableStateOf(false) }
+    var showFaceRegister by remember { mutableStateOf(false) }
+    var markTick by remember { mutableStateOf(0) }
 
     val draftKey = if (!selectedClassId.isNullOrBlank() && date.isNotBlank()) {
         "attendance:$selectedClassId:$date"
@@ -431,6 +437,14 @@ fun AttendanceScreen(
         }
     }
 
+    // Save right after a face-camera mark so the next boy can be captured.
+    LaunchedEffect(markTick) {
+        if (markTick > 0 && canWrite && dirty && !saving) {
+            delay(350)
+            save(silent = true)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -471,13 +485,55 @@ fun AttendanceScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(Navy)
-                        .clickable { showFace = true }
+                        .clickable { showFaceAttendance = true }
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        "بصمة الوجه",
+                        "حضور بالبصمة",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        if (canWrite && !selectedClassId.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (canAddPerson) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(PrimarySoft)
+                            .clickable { onAddPerson() }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "+ إضافة ولد جديد",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Navy,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PrimarySoft)
+                        .clickable { showFaceRegister = true }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "+ تسجيل بصمة جديدة",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Navy,
                         maxLines = 1
                     )
                 }
@@ -606,16 +662,42 @@ fun AttendanceScreen(
         }
     }
 
-    if (showFace && !selectedClassId.isNullOrBlank()) {
-        FaceSheet(
-            api = api,
-            classId = selectedClassId,
-            date = date,
-            boys = boys,
-            marks = marks,
-            onSetMark = { id, mark -> marks = marks + (id to mark) },
-            onMessage = onMessage,
-            onDismiss = { showFace = false }
-        )
+    if (showFaceAttendance && !selectedClassId.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { showFaceAttendance = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(Modifier.fillMaxSize().background(PageBackground)) {
+                FaceAttendanceScreen(
+                    api = api,
+                    classId = selectedClassId,
+                    date = date,
+                    boys = boys,
+                    marks = marks,
+                    onSetMark = { id, mark ->
+                        marks = marks + (id to mark)
+                        markTick += 1
+                    },
+                    onMessage = onMessage,
+                    onClose = { showFaceAttendance = false }
+                )
+            }
+        }
+    }
+
+    if (showFaceRegister && !selectedClassId.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { showFaceRegister = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(Modifier.fillMaxSize().background(PageBackground)) {
+                FaceRegisterScreen(
+                    api = api,
+                    classId = selectedClassId,
+                    onMessage = onMessage,
+                    onClose = { showFaceRegister = false }
+                )
+            }
+        }
     }
 }

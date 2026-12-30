@@ -76,6 +76,8 @@ fun AttendancePage(ctx: AppCtx) {
             api = ctx.api,
             selectedClassId = ctx.selectedClassId,
             canWrite = ctx.profile?.canWriteAttendance() == true,
+            canAddPerson = ctx.profile?.canWriteBoys() == true,
+            onAddPerson = { ctx.push(Dest.Person()) },
             onMessage = { ctx.say(it) }
         )
     }
