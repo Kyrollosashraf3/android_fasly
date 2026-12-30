@@ -117,7 +117,7 @@ actual fun clockNow(): String = dateFormatter("HH:mm").stringFromDate(NSDate())
 actual fun shareAppFile(): Boolean {
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return false
     val controller = UIActivityViewController(
-        activityItems = listOf("حمّل تطبيق فصلي لمتابعة الخدمة."),
+        activityItems = listOf("حمّل تطبيق نور لمتابعة الخدمة."),
         applicationActivities = null
     )
     root.presentViewController(controller, animated = true, completion = null)

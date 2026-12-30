@@ -46,7 +46,7 @@ val apiResources = listOf(
     ApiResource("lessons", "المكتبة والمناهج", "/lessons", { "/lessons/$it" }, true, true, true),
     ApiResource("reference-folders", "مراجع الفصول", "/reference-folders", { "/reference-folders/$it" }, true, true, true, supportsReadItem = false),
     ApiResource("service-years", "سنوات الخدمة", "/service-years", { "/service-years/$it" }, true, true, false, supportsReadItem = false),
-    ApiResource("saas-plans", "باقات فصلي", "/saas/plans", { "/saas/plans/$it" }, true, true, true, supportsReadItem = false)
+    ApiResource("saas-plans", "باقات نور", "/saas/plans", { "/saas/plans/$it" }, true, true, true, supportsReadItem = false)
 )
 
 data class ApiRoute(

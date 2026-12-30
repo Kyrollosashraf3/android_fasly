@@ -222,10 +222,10 @@ private fun SplashScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Image(
                 painter = painterResource(Res.drawable.logo),
-                contentDescription = "فصلي",
+                contentDescription = "نور",
                 modifier = Modifier.size(84.dp).clip(RoundedCornerShape(26.dp))
             )
-            Text("فصلي", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Text("نور", color = Color.White, style = MaterialTheme.typography.headlineMedium)
             Text("جاري تجهيز الخدمة...", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -274,11 +274,11 @@ private fun AuthScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Image(
                     painter = painterResource(Res.drawable.logo),
-                    contentDescription = "فصلي",
+                    contentDescription = "نور",
                     modifier = Modifier.size(78.dp).clip(RoundedCornerShape(24.dp))
                 )
                 Spacer(Modifier.height(12.dp))
-                Text("فصلي", color = Color.White, style = MaterialTheme.typography.headlineLarge)
+                Text("نور", color = Color.White, style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "إدارة مدارس الأحد في مكان واحد",
                     color = Color.White.copy(alpha = 0.78f),
@@ -426,7 +426,7 @@ private fun AuthScreen(
                 }
             }
             Text(
-                "فصلي — متابعة الحضور والافتقاد والخدام والطايو في مكان واحد.",
+                "نور — متابعة الحضور والافتقاد والخدام والطايو في مكان واحد.",
                 color = Color.White.copy(alpha = 0.55f),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,

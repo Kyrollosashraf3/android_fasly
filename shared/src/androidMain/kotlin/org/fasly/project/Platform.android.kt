@@ -90,7 +90,7 @@ actual fun shareAppFile(): Boolean {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/vnd.android.package-archive"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "حمّل تطبيق فصلي لمتابعة الخدمة.")
+            putExtra(Intent.EXTRA_TEXT, "حمّل تطبيق نور لمتابعة الخدمة.")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val targets = listOf("com.whatsapp", "com.whatsapp.w4b")

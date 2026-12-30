@@ -660,7 +660,7 @@ fun HomeScreen(ctx: AppCtx) {
 
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "فصلي — بيانات الخادم المباشرة، بدون حفظ محلي.",
+                    "نور — بيانات الخادم المباشرة، بدون حفظ محلي.",
                     style = MaterialTheme.typography.labelSmall,
                     color = Info,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
