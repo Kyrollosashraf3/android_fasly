@@ -507,6 +507,22 @@ fun AttendanceScreen(
                 )
                 Text("▾", color = Info)
             }
+            if (canAddPerson && !selectedClassId.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PrimarySoft)
+                        .clickable { onAddPerson() }
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        "+ إضافة ولد",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Navy,
+                        maxLines = 1
+                    )
+                }
+            }
             if (canWrite && !selectedClassId.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
@@ -530,24 +546,6 @@ fun AttendanceScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (canAddPerson) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(PrimarySoft)
-                            .clickable { onAddPerson() }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "+ إضافة ولد جديد",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Navy,
-                            maxLines = 1
-                        )
-                    }
-                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
