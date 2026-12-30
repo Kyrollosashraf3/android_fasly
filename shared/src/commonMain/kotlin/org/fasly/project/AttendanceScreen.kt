@@ -66,6 +66,7 @@ data class AttendMark(
 data class AttendRecord(
     val id: String,
     val assignmentId: String,
+    val date: String = "",
     val present: Boolean,
     val liturgy: Boolean,
     val note: String
@@ -80,6 +81,7 @@ private fun parseAttendRows(data: kotlinx.serialization.json.JsonElement?): List
         AttendRecord(
             id = id,
             assignmentId = assignmentId,
+            date = (row["date"] as? JsonPrimitive)?.content.orEmpty(),
             present = (row["present"] as? JsonPrimitive)?.booleanOrNull ?: false,
             liturgy = (row["liturgy"] as? JsonPrimitive)?.booleanOrNull ?: false,
             note = (row["note"] as? JsonPrimitive)?.content.orEmpty().takeIf { it != "null" }.orEmpty()
@@ -234,6 +236,7 @@ fun AttendanceScreen(
     var showFaceAttendance by remember { mutableStateOf(false) }
     var showFaceRegister by remember { mutableStateOf(false) }
     var markTick by remember { mutableStateOf(0) }
+    var history by remember { mutableStateOf<List<AttendRecord>>(emptyList()) }
 
     val draftKey = if (!selectedClassId.isNullOrBlank() && date.isNotBlank()) {
         "attendance:$selectedClassId:$date"
@@ -296,6 +299,20 @@ fun AttendanceScreen(
         reload()
     }
 
+    // All attendance rows of this class (every Friday), used to flag boys who
+    // were absent the Friday right before the one being edited.
+    LaunchedEffect(selectedClassId) {
+        history = if (selectedClassId.isNullOrBlank()) emptyList() else {
+            try {
+                parseAttendRows(
+                    api.request("GET", "/attendance", mapOf("class_id" to selectedClassId)).data
+                )
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
     // Teams of the class for the team filter.
     LaunchedEffect(selectedClassId) {
         teamId = ""
@@ -312,6 +329,16 @@ fun AttendanceScreen(
             apiResult { api.listOf("/team-members", mapOf("team_id" to teamId)) }
                 .getOrDefault(emptyList())
                 .mapNotNull { it.sOrNull("assignment_id") }
+                .toSet()
+        }
+    }
+
+    val previousAbsent = remember(history, date) {
+        val rows = history.filter { it.date.isNotBlank() && it.date < date }
+        if (rows.isEmpty()) emptySet<String>() else {
+            val last = rows.maxByOrNull { it.date }?.date.orEmpty()
+            rows.filter { it.date == last && !it.present }
+                .map { it.assignmentId }
                 .toSet()
         }
     }
@@ -616,14 +643,28 @@ fun AttendanceScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            boy.fullName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Navy,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                boy.fullName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Navy,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (boy.assignmentId in previousAbsent) {
+                                Text(
+                                    "✕",
+                                    color = Danger,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
                         AttendChip("حضور", mark.present, canWrite && !saving) {
                             marks = marks + (
                                 boy.assignmentId to
